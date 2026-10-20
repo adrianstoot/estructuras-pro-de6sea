@@ -1,6 +1,7 @@
 import './ui/layout.css';
 import './ui/geometric-system.css';
 import './ui/editor-pro.css';
+import './ui/section-card.css';
 import * as THREE from 'three';
 import { LoginScreen } from './ui/LoginScreen.js';
 import { SceneManager } from './core/SceneManager.js';
@@ -26,6 +27,12 @@ import { ProWorkspaceController } from './core/ProWorkspaceController.js';
 import { LoadManager } from './core/LoadManager.js';
 import { RenderStudio } from './core/RenderStudio.js';
 import { serializeBIMObject, serializeProject, restoreProject } from './core/ProjectSerializer.js';
+import { DetailPart } from './entities/DetailPart.js';
+import { ConstructionLibrary } from './ui/ConstructionLibrary.js';
+import { cloneSelection, newAssemblyId } from './core/AssemblyOperations.js';
+import { createBIMObjectFromState } from './core/ProjectSerializer.js';
+import { SectionViews } from './core/SectionViews.js';
+import { GuidedTour } from './ui/GuidedTour.js';
 
 // ─── DOM ELEMENTS ─────────────────────────────────────────────
 const appEl = document.getElementById('app');
@@ -39,6 +46,10 @@ const ribbon = new Ribbon(document.getElementById('ribbon'));
 let sceneManager, gridManager, snapManager, gizmoManager;
 let sectionDrawer, propsPanel, tutorialModule, proController;
 let customPartEditor, loadManager, renderStudio;
+let constructionLibrary;
+let sectionViews;
+let guidedTour;
+let _selectionClipboard = [];
 let selectTool, measureTool, weldTool;
 let navCube = null;
 let activeTool = 'select';
@@ -107,18 +118,57 @@ function initApp(launchContext = {}) {
   selectTool = new SelectTool(sceneManager, snapManager, (bimObj) => {
     propsPanel.update(bimObj);
     updateMiniTransform(bimObj);
-    if (bimObj && bimObj.type !== 'weld') sceneManager.attachGizmo(bimObj.mesh);
-    else sceneManager.detachGizmo();
-    sidebar.setActiveObject(bimObj?.id || null);
+    sidebar.setActiveObjects([...selectTool.selectedSet].map(object => object.id));
+    updateStatusBar();
+  });
+  constructionLibrary = new ConstructionLibrary({
+    onInsert: (detail, data) => {
+      const instanceId = newAssemblyId();
+      const target = sceneManager.orbitControls.target;
+      const created = data.parts.map(part => {
+        const object = new DetailPart({ ...part, detailId: detail.id, detailTitle: detail.title,
+          detailCategory: detail.category, detailInstanceId: instanceId, assemblyId: instanceId,
+          groupLabel: detail.title, normativeReference: detail.reference });
+        object.mesh.position.fromArray(part.position).add(new THREE.Vector3(target.x, 0, target.z));
+        sceneManager.addObject(object); return object;
+      });
+      selectTool.selectObjects(created);
+      const preview = new THREE.Group();
+      created.forEach(object => preview.add(object.mesh.clone()));
+      sceneManager.focusOnObject({ mesh: preview }, { animate: true, padding: 1.2 });
+      pushUndo();
+      showToast(`${detail.code} · ${created.length} piezas independientes · Ctrl+clic selecciona el nudo`, 4500);
+    },
   });
 
   measureTool = new MeasureTool(sceneManager, snapManager);
+  sectionViews = new SectionViews(sceneManager, {
+    onSave: pushUndo, onViewChange: key => sidebar.setActiveView(key), toast: showToast,
+  });
   weldTool = new WeldTool(sceneManager, snapManager, (weld) => { selectAndShow(weld); pushUndo(); });
 
   propsPanel.onDelete = (el) => deleteSelected();
+  propsPanel.getSelection = () => [...(selectTool?.selectedSet || [])];
+  propsPanel.onSelectionMove = values => {
+    const members = [...selectTool.selectedSet], delta = new THREE.Vector3(...values);
+    const pivot = sceneManager.selectionTransform;
+    if (members.length > 1) { pivot.begin(); pivot.pivot.position.add(delta); pivot.apply(); }
+    else members.forEach(object => object.mesh.position.add(delta));
+    proController?.syncBoundWelds(); pushUndo();
+  };
   propsPanel.onDuplicate = (el) => duplicateSelected();
   propsPanel.onColorChange = (el, color) => { updateStatusBar(); pushUndo(); };
-  propsPanel.onPropertyChange = (el) => { loadManager?.rebuild(el); updateStatusBar(); pushUndo(); };
+  propsPanel.onPropertyChange = (el) => { sceneManager.attachSelection([...selectTool.selectedSet]); loadManager?.rebuild(el); proController?.syncBoundWelds(); updateStatusBar(); pushUndo(); };
+  propsPanel.getProfiles = () => sceneManager.objects.filter(object => object.type === 'profile');
+  propsPanel.onAxisAlign = (element, targetId, sourceAnchor, targetAnchor, gap) => {
+    const target = sceneManager.objects.find(object => object.id === targetId && object.type === 'profile');
+    if (!target || target === element) return;
+    element.alignInertiaTo(target, sourceAnchor, targetAnchor, gap);
+    loadManager?.rebuild(element);
+    proController?.syncBoundWelds();
+    pushUndo(); refreshWorkspace();
+    showToast(`Centro C encajado con ${target.designation}`);
+  };
 
   // Listen for gizmo drop
   document.addEventListener('gizmo-drag-end', () => pushUndo());
@@ -133,7 +183,7 @@ function initApp(launchContext = {}) {
   wireContextMenu();
   wireViewCube();
   wireMiniTransform();
-  wireSnapIndicator();
+  wireInertiaAxesToggle();
   _wireStatusChips();
 
   proController = new ProWorkspaceController({
@@ -167,6 +217,10 @@ function initApp(launchContext = {}) {
 
   // Status bar loop
   setInterval(updateStatusBar, 500);
+  if (import.meta.env.DEV) window.__ESTRUCTURAS_DEBUG__ = {
+    sceneManager, snapManager, weldTool, measureTool, sectionViews, selectTool, propsPanel,
+    loadProject: _deserializeScene, serializeProject: _serializeScene, setTool,
+  };
 
   // Toast container
   const toastEl = document.createElement('div');
@@ -191,6 +245,83 @@ function initApp(launchContext = {}) {
   _undoPointer = 0;
   refreshWorkspace();
 
+  guidedTour = new GuidedTour({
+    manager: sceneManager, sections: sectionViews, selection: selectTool,
+    weld: weldTool, snap: snapManager, aula: tutorialModule, library: constructionLibrary, render: renderStudio,
+    setTool, tool: () => activeTool, select: selectAndShow, toast: showToast,
+    snapshot: () => ({
+      project: _serializeScene(), undo: structuredClone(_undoStack), pointer: _undoPointer,
+      selected: [...selectTool.selectedSet].map(object => object.id), primary: selectTool.selected?.id,
+      camera: { mode: sceneManager._cameraMode, view: sceneManager.activeView,
+        position: sceneManager.camera.position.toArray(), quaternion: sceneManager.camera.quaternion.toArray(),
+        up: sceneManager.camera.up.toArray(), target: sceneManager.orbitControls.target.toArray(), zoom: sceneManager.camera.zoom },
+      visualMode, inertia: sceneManager.profileAxes.enabled, tool: activeTool, weldRadius: weldTool.radius,
+      aula: { currentQ: tutorialModule.currentQ, score: tutorialModule.score,
+        savedQ: localStorage.getItem('comet_upv_q'), savedScore: localStorage.getItem('comet_upv_score') },
+      browserCollapsed: document.documentElement.classList.contains('model-browser-collapsed'),
+      browserOpen: document.documentElement.classList.contains('model-browser-open'),
+      ribbonCategory: document.querySelector('.ribbon-category-tab.active')?.dataset.ribbonCategory || 'TODOS',
+      autosave: localStorage.getItem('estructuras-pro:auto'),
+    }),
+    begin: () => {
+      applyState({ objects: [], sections: {} });
+      _currentProjectName = 'Práctica guiada';
+      document.getElementById('project-name-input').value = _currentProjectName;
+      _undoStack = [captureState()]; _undoPointer = 0;
+      tutorialModule.currentQ = 0; tutorialModule.score = 0; tutorialModule.loadQuiz(); tutorialModule.updateBar();
+      setVisualMode('clay');
+      if (sceneManager.profileAxes.enabled === false) document.getElementById('inertia-axes-toggle')?.click();
+      document.querySelector('[data-ribbon-category="TODOS"]')?.click();
+      sceneManager.setCameraView('iso'); refreshWorkspace();
+    },
+    closePanels: () => {
+      constructionLibrary.cancelPending();
+      document.querySelector('.part-editor-overlay')?._closePartEditor?.();
+      document.querySelectorAll('dialog.construction-detail-sheet[open],dialog.construction-library[open]').forEach(dialog => dialog.close());
+      tutorialModule.hide(); tutorialModule._closeLightbox?.(); renderStudio.close();
+    },
+    restore: backup => {
+      if (!backup?.project) return;
+      _deserializeScene(backup.project);
+      _undoStack = backup.undo || [captureState()]; _undoPointer = backup.pointer ?? 0;
+      const state = backup.camera;
+      if (state) {
+        sceneManager.setCameraView(state.view || (state.mode === 'perspective' ? 'iso' : 'front'));
+        // setCameraView closes cuts; restore their clipping state before restoring the exact camera.
+        sectionViews.importState(backup.project.settings?.sectionViews);
+        sceneManager.cancelCameraMotion();
+        sceneManager.camera.position.fromArray(state.position); sceneManager.camera.up.fromArray(state.up);
+        sceneManager.camera.zoom = state.zoom; sceneManager.camera.quaternion.fromArray(state.quaternion);
+        sceneManager.orbitControls.target.fromArray(state.target); sceneManager.orbitControls.update();
+        sceneManager.camera.updateProjectionMatrix(); sceneManager.camera.updateMatrixWorld(true);
+        sceneManager.activeView = state.view; sceneManager._updateZoomLabel();
+      }
+      setVisualMode(backup.visualMode || 'clay'); sceneManager.profileAxes.setEnabled(backup.inertia !== false);
+      const axesButton = document.getElementById('inertia-axes-toggle');
+      const axesLabel = `${backup.inertia !== false ? 'Ocultar' : 'Mostrar'} ejes de inercia`;
+      axesButton?.setAttribute('aria-pressed',String(backup.inertia !== false)); axesButton?.setAttribute('aria-label',axesLabel);
+      if (axesButton) axesButton.title = axesLabel;
+      const selected = sceneManager.objects.filter(object => backup.selected?.includes(object.id));
+      selectTool.selectObjects(selected,sceneManager.objects.find(object => object.id === backup.primary));
+      document.documentElement.classList.toggle('model-browser-collapsed',!!backup.browserCollapsed);
+      document.documentElement.classList.toggle('model-browser-open',!!backup.browserOpen);
+      document.querySelector(`[data-ribbon-category="${backup.ribbonCategory || 'TODOS'}"]`)?.click();
+      if (backup.autosave == null) localStorage.removeItem('estructuras-pro:auto');
+      else localStorage.setItem('estructuras-pro:auto',backup.autosave);
+      weldTool.radius = backup.weldRadius || .005;
+      if (backup.aula) {
+        tutorialModule.currentQ = backup.aula.currentQ; tutorialModule.score = backup.aula.score;
+        tutorialModule.loadQuiz(); tutorialModule.updateBar();
+        for (const [key,value] of [['comet_upv_q',backup.aula.savedQ],['comet_upv_score',backup.aula.savedScore]]) {
+          if (value == null) localStorage.removeItem(key); else localStorage.setItem(key,value);
+        }
+      }
+      setTool(['move','rotate','scale','measure','weld'].includes(backup.tool) ? backup.tool : 'select');
+      refreshWorkspace();
+    },
+  });
+  if (import.meta.env.DEV) window.__ESTRUCTURAS_DEBUG__.guidedTour = guidedTour;
+
   // Disable legacy autosave state if it exists from older builds
   try { localStorage.removeItem('cometv:auto'); } catch (_) {}
 
@@ -201,23 +332,12 @@ function initApp(launchContext = {}) {
 // ─── HELPERS ──────────────────────────────────────────────────
 function refreshWorkspace() {
   sidebar.refresh(sceneManager?.objects || []);
-  sidebar.setActiveObject(selectTool?.selected?.id || null);
+  sidebar.setActiveObjects([...(selectTool?.selectedSet || [])].map(object => object.id));
+  sectionViews?.sync();
   updateStatusBar();
 }
 function selectAndShow(bimObj) {
-  if (selectTool.selected && selectTool.selected !== bimObj) {
-    selectTool.selected.setSelected(false);
-  }
-  selectTool.selected = bimObj;
-  selectTool.selectedSet.forEach(object => { if (object !== bimObj) object.setSelected(false); });
-  selectTool.selectedSet.clear();
-  if (bimObj) { bimObj.setSelected(true); selectTool.selectedSet.add(bimObj); }
-  propsPanel.update(bimObj);
-  updateMiniTransform(bimObj);
-  if (bimObj && bimObj.type !== 'weld') sceneManager.attachGizmo(bimObj.mesh);
-  else sceneManager.detachGizmo();
-  sidebar.setActiveObject(bimObj?.id || null);
-  updateStatusBar();
+  selectTool.selectObjects(bimObj ? [bimObj] : [], bimObj);
 }
 
 function createProfile(series, size, length = 1.0, orientation = 'beam') {
@@ -230,7 +350,8 @@ function createProfile(series, size, length = 1.0, orientation = 'beam') {
 
 function createPlate(subtype, w = 0.3, h = 0.3, t = 0.02, points = null) {
   const p = new Plate(subtype, w, h, t);
-  if (points) p.params.points = points;
+  if (points) { p.params.points = points; p.update(p.params); }
+  if (subtype === 'base') p.setRotation(-90, 0, 0);
   sceneManager.addObject(p);
   selectAndShow(p);
   sceneManager.focusOnObject(p, { animate: true, padding: 1.45 });
@@ -241,10 +362,11 @@ function createFastener(subtype, metric = 'M16', sourceAction = 'add-bolt') {
   const metric_ = sourceAction === 'bolt-matrix'
     ? metric
     : (document.getElementById('global-metric-select')?.value || metric);
-  pendingFastenerPlacement = { subtype, metric: metric_, sourceAction };
+  const complete = sourceAction === 'add-bolt-set';
+  pendingFastenerPlacement = { subtype, metric: metric_, sourceAction, complete };
   setTool('place-fastener', sourceAction);
   sceneManager.renderer.domElement.style.cursor = 'crosshair';
-  showToast(`Colocar ${subtype === 'bolt' ? 'tornillo' : subtype} ${metric_}: clic en el editor · Esc para cancelar`, 4500);
+  showToast(`Colocar ${complete ? 'tornillo completo' : subtype === 'bolt' ? 'tornillo' : subtype} ${metric_}: clic en cualquier punto del editor · Esc para cancelar`, 4500);
 }
 
 function placePendingFastener(event) {
@@ -269,7 +391,8 @@ function placePendingFastener(event) {
     );
   }
 
-  const fastener = new Fastener(pending.subtype, pending.metric);
+  const fastener = new Fastener(pending.subtype, pending.metric, 60, pending.complete
+    ? { assemblyMode: 'through-bolt', tipProtrusion: 4 } : {});
   sceneManager.addObject(fastener);
   const normal = snapInfo?.normal || (snapInfo?.objectId && surface?.objectId === snapInfo.objectId ? surface.normal : null) || surface?.normal || new THREE.Vector3(0, 1, 0);
   const placementNormal = normal.clone().normalize();
@@ -294,47 +417,62 @@ function placePendingFastener(event) {
 }
 
 function duplicateSelected() {
-  const sel = selectTool.selected;
-  if (!sel) return;
-  let dup;
-  if (sel.type === 'profile') {
-    dup = new Profile(sel.params.series, sel.params.size, sel.params.length, sel.params.orientation, sel.params);
-  } else if (sel.type === 'plate') {
-    dup = new Plate(sel.params.subtype, sel.params.width, sel.params.height, sel.params.thickness);
-    dup.update(sel.params);
-  } else if (sel.type === 'fastener') {
-    dup = new Fastener(sel.params.subtype, sel.params.metric, sel.params.shankLength);
-    dup.update(sel.params);
-  } else return;
-  const pos = sel.getPosition();
-  dup.setColor(sel.color);
-  dup.steelGrade = sel.steelGrade;
-  sceneManager.addObject(dup);
-  dup.mesh.quaternion.copy(sel.mesh.quaternion);
-  dup.mesh.scale.copy(sel.mesh.scale);
-  dup.setPosition(pos.x + 0.3, pos.y, pos.z + 0.3);
-  selectAndShow(dup);
+  const originals = [...selectTool.selectedSet];
+  if (!originals.length) return;
+  const copies = cloneSelection(originals);
+  copies.forEach(object => sceneManager.addObject(object));
+  selectTool.selectObjects(copies);
   pushUndo();
-  showToast(`Duplicado: ${dup.designation}`);
+  showToast(`Duplicadas ${copies.length} piezas`);
 }
 
 function deleteSelected() {
-  if (!selectTool.selected) return;
-  const removed = selectTool.selected;
-  sceneManager.removeObject(removed);
+  const removed = [...selectTool.selectedSet];
+  if (!removed.length) return;
+  selectTool.selectObjects([]);
+  removed.forEach(object => sceneManager.removeObject(object));
   loadManager?.rebuildAll();
-  selectTool.selectedSet.delete(removed);
-  selectTool.selected = null;
   propsPanel.update(null);
   updateMiniTransform(null);
   pushUndo();
 }
 
+function groupSelected() {
+  const selected = [...selectTool.selectedSet];
+  if (selected.length < 2) { showToast('Seleccione al menos dos piezas con Shift+clic.'); return; }
+  const id = newAssemblyId(), label = selected[0].params.detailTitle || `Grupo de ${selected.length} piezas`;
+  for (const object of selected) { object.params.assemblyId = id; object.params.groupLabel = label; object._applyUserData(); }
+  pushUndo(); showToast('Piezas agrupadas · Ctrl+clic selecciona el conjunto');
+}
+
+function ungroupSelected() {
+  const ids = new Set([...selectTool.selectedSet].map(object => object.params.assemblyId).filter(Boolean));
+  if (!ids.size) return;
+  for (const object of sceneManager.objects) if (ids.has(object.params.assemblyId)) {
+    delete object.params.assemblyId; delete object.params.groupLabel; object._applyUserData();
+  }
+  pushUndo(); showToast('Piezas desvinculadas; conservan su posición montada');
+}
+
+function copySelected() {
+  _selectionClipboard = [...selectTool.selectedSet].map(serializeBIMObject);
+  if (_selectionClipboard.length) showToast(`${_selectionClipboard.length} piezas copiadas · Ctrl+V para pegar`);
+}
+
+function pasteSelected() {
+  if (!_selectionClipboard.length) return;
+  const originals = _selectionClipboard.map(createBIMObjectFromState);
+  const copies = cloneSelection(originals);
+  originals.forEach(object => object._disposeMesh());
+  copies.forEach(object => sceneManager.addObject(object));
+  selectTool.selectObjects(copies); pushUndo();
+}
+
 function isolateSelected() {
-  const sel = selectTool.selected;
-  if (!sel) return;
+  const selection = selectTool.selectedSet;
+  if (!selection.size) return;
   sceneManager.objects.forEach(o => {
-    if (o !== sel && o.mesh) o.mesh.visible = false;
+    if (!selection.has(o) && o.mesh) o.mesh.visible = false;
   });
   showToast('Aislado. Pulsa Alt+I para mostrar todo.');
 }
@@ -401,7 +539,11 @@ function updateStatusBar() {
 
   // Chips
   const fpsChip = document.getElementById('sb-chip-fps');
-  if (fpsChip && sceneManager?.fps != null) fpsChip.textContent = `${sceneManager.fps} FPS`;
+  if (fpsChip && sceneManager) {
+    const paused = document.hidden || !document.hasFocus();
+    fpsChip.textContent = paused ? 'PAUSA' : sceneManager.fps == null ? '— FPS' : `${sceneManager.fps} FPS`;
+    fpsChip.title = paused ? 'Vista en segundo plano · cadencia pausada por el navegador' : 'Fotogramas por segundo de la vista activa';
+  }
 
   const camChip = document.getElementById('sb-chip-cam');
   if (camChip && sceneManager?.camera) {
@@ -475,32 +617,31 @@ function wireMiniTransform() {
   });
 }
 
-// ─── SNAP INDICATOR ────────────────────────────────────────────
-function wireSnapIndicator() {
-  // Updated via mousemove
-}
-
 function setSnapEnabled(enabled) {
   snapManager.setEnabled(!!enabled);
-  if (!snapManager.enabled) updateSnapIndicator(null);
   document.getElementById('btn-snap')?.classList.toggle('active', snapManager.enabled);
   updateStatusBar();
   showToast(`Snap: ${snapManager.enabled ? 'activo' : 'desactivado'}`);
 }
 
-function updateSnapIndicator(snapType) {
-  const si = document.getElementById('snap-indicator');
-  const sl = document.getElementById('snap-type-label');
-  if (!si || !sl) return;
-  if (snapType) {
-    si.classList.remove('hidden');
-    sl.textContent = snapType.toUpperCase();
-    const colors = { vertex:'var(--snap-vertex)', edge:'var(--snap-edge)', face:'var(--snap-face)', grid:'var(--snap-grid)' };
-    si.style.color = colors[snapType] || 'var(--snap-grid)';
-    si.style.borderColor = colors[snapType] || 'var(--border-2)';
-  } else {
-    si.classList.add('hidden');
-  }
+function wireInertiaAxesToggle() {
+  const button = document.getElementById('inertia-axes-toggle');
+  const axes = sceneManager?.profileAxes;
+  if (!button || !axes) return;
+
+  const syncButton = () => {
+    const visible = axes.enabled !== false;
+    const label = `${visible ? 'Ocultar' : 'Mostrar'} ejes de inercia`;
+    button.setAttribute('aria-pressed', String(visible));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  };
+
+  button.addEventListener('click', () => {
+    axes.setEnabled(axes.enabled === false);
+    syncButton();
+  });
+  syncButton();
 }
 
 // ─── NAVIGATION CUBE 3D ─────────────────────────────────────────
@@ -526,6 +667,7 @@ function wireRibbon() {
   ribbon.on('add-heb-col',  () => createProfile('HEB', '200', 1.0, 'column'));
   ribbon.on('add-hea-col',  () => createProfile('HEA', '200', 1.0, 'column'));
   ribbon.on('add-ipe',      () => createProfile('IPE', '200', 1.0, 'beam'));
+  ribbon.on('add-void',     () => createProfile('VOID', '300', 3.0, 'beam'));
   ribbon.on('add-ipn',      () => createProfile('IPN', '200', 1.0, 'beam'));
   ribbon.on('add-upn',      () => createProfile('UPN', '200', 1.0, 'beam'));
   ribbon.on('add-chs',      () => createProfile('CHS', '114.3x5.0', 1.0, 'column'));
@@ -536,7 +678,7 @@ function wireRibbon() {
   // Conexiones
   ribbon.on('add-plate',       () => createPlate('base', 0.3, 0.3, 0.02));
   ribbon.on('add-baseplate',   () => createPlate('base', 0.3, 0.3, 0.02));
-  ribbon.on('add-gusset-sq',   () => createPlate('gusset-square', 0.2, 0.2, 0.012));
+  ribbon.on('add-gusset-sq',   () => createPlate('support-bracket', 0.2, 0.2, 0.012));
   ribbon.on('add-gusset-tri',  () => createPlate('gusset-triangle', 0.2, 0.2, 0.012));
   ribbon.on('add-cleat',       () => createPlate('cleat', 0.1, 0.1, 0.01));
   ribbon.on('add-neoprene',    () => createPlate('neoprene', 0.15, 0.2, 0.015));
@@ -547,25 +689,7 @@ function wireRibbon() {
   ribbon.on('add-nut',     () => createFastener('nut', 'M16', 'add-nut'));
   ribbon.on('add-washer',  () => createFastener('washer', 'M16', 'add-washer'));
   ribbon.on('add-anchor',  () => createFastener('anchor', 'M20', 'add-anchor'));
-  ribbon.on('add-bolt-set', () => {
-    const metric = document.getElementById('global-metric-select')?.value || 'M16';
-    const bolt = new Fastener('bolt', metric);
-    sceneManager.addObject(bolt);
-    
-    const boltPos = selectTool.selected?.getPosition();
-    if (boltPos) {
-      bolt.setPosition(boltPos.x, boltPos.y, boltPos.z);
-      const nut = new Fastener('nut', metric);
-      const washer = new Fastener('washer', metric);
-      sceneManager.addObject(nut);
-      sceneManager.addObject(washer);
-      nut.setPosition(boltPos.x, boltPos.y - 0.07, boltPos.z);
-      washer.setPosition(boltPos.x, boltPos.y - 0.075, boltPos.z);
-    }
-    selectAndShow(bolt);
-    setTimeout(() => sceneManager.focusOnObject(bolt), 50);
-    pushUndo();
-  });
+  ribbon.on('add-bolt-set', () => createFastener('bolt', 'M16', 'add-bolt-set'));
   ribbon.on('array-linear', () => arrayLinearSelected());
   ribbon.on('array-polar',  () => arrayPolarSelected());
   ribbon.on('align-x',      () => alignSelected('x'));
@@ -620,22 +744,29 @@ function wireRibbon() {
 
 // ─── SIDEBAR ──────────────────────────────────────────────────
 function wireSidebar() {
+  sidebar.on('section-view', id => { setTool('select'); sectionViews.open(id); });
   sidebar.on('select',    () => setTool('select'));
   sidebar.on('move',      () => setTool('move'));
   sidebar.on('rotate',    () => setTool('rotate'));
   sidebar.on('scale',     () => setTool('scale'));
   sidebar.on('measure',   () => setTool('measure'));
   sidebar.on('weld',      () => setTool('weld'));
+  sidebar.on('view-cavalier', () => { sceneManager.setCameraView('cavalier'); sceneManager.fitAll(); });
   sidebar.on('view-iso',  () => sceneManager.setCameraView('iso'));
   sidebar.on('view-top',  () => sceneManager.setCameraView('top'));
   sidebar.on('view-front',() => sceneManager.setCameraView('front'));
   sidebar.on('view-back', () => sceneManager.setCameraView('back'));
   sidebar.on('view-left', () => sceneManager.setCameraView('left'));
   sidebar.on('view-right',() => sceneManager.setCameraView('right'));
-  sidebar.on('select-object', id => {
+  sidebar.on('select-object', payload => {
+    const id = typeof payload === 'string' ? payload : payload.id;
     const object = sceneManager.objects.find(item => item.id === id);
-    if (object) selectAndShow(object);
+    if (object) selectTool.selectObject(object, typeof payload === 'string' ? {} : payload);
   });
+  sidebar.on('construction-library', () => constructionLibrary.show());
+  sidebar.on('select-assembly', id => selectTool.selectObjects(sceneManager.objects.filter(object => object.params.assemblyId === id)));
+  sidebar.on('group-selection', groupSelected);
+  sidebar.on('ungroup-selection', ungroupSelected);
 }
 
 // ─── HEADER ───────────────────────────────────────────────────
@@ -647,6 +778,16 @@ function wireHeader() {
     sectionDrawer?.setTheme?.(!dark);
     propsPanel?.refresh?.();
   };
+  header.onUndo = undoAction;
+  header.onRedo = redoAction;
+  document.getElementById('clear-editor')?.addEventListener('click', () => {
+    setTool('select'); sectionViews?.close();
+    proController?.resetTransientState({ refresh: false });
+    sceneManager.objects.slice().forEach(o => sceneManager.removeObject(o));
+    loadManager?.clear(); measureTool.clearMeasurements();
+    selectTool.selectObjects([]); propsPanel.update(null); updateMiniTransform(null);
+    pushUndo(); showToast('Editor limpio · Ctrl+Z para recuperar las piezas');
+  });
   header.onSave = saveProject;
   header.onLoad = loadProject;
   header.onNew = () => {
@@ -673,12 +814,9 @@ function wireCanvas() {
   const canvasEl = sceneManager.renderer.domElement;
 
   canvasEl.addEventListener('mousemove', (e) => {
-    const snapResult = snapManager.update(e);
+    const snapResult = activeTool === 'weld' ? null : snapManager.update(e);
     if (snapResult) {
       updateCoordReadout(snapResult);
-      updateSnapIndicator(snapManager.snapType);
-    } else {
-      updateSnapIndicator(null);
     }
 
     measureTool.handleMouseMove(e);
@@ -702,7 +840,6 @@ function wireCanvas() {
   canvasEl.addEventListener('mouseleave', () => {
     sceneManager.clearHover();
     hideHoverTooltip();
-    updateSnapIndicator(null);
   });
 
   canvasEl.addEventListener('click', (e) => {
@@ -773,6 +910,7 @@ function wireContextMenu() {
 function wireKeyboard() {
   window.addEventListener('keydown', (e) => {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.target.closest?.('dialog')) return;
 
     // Command palette
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
@@ -782,6 +920,10 @@ function wireKeyboard() {
     }
 
     if (e.ctrlKey || e.metaKey) {
+      if (e.key.toLowerCase() === 'c') { e.preventDefault(); copySelected(); return; }
+      if (e.key.toLowerCase() === 'v') { e.preventDefault(); pasteSelected(); return; }
+      if (e.key.toLowerCase() === 'a') { e.preventDefault(); selectTool.selectObjects(sceneManager.objects.filter(object => object.mesh?.visible !== false)); return; }
+      if (e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? ungroupSelected() : groupSelected(); return; }
       if (e.key === 's') { e.preventDefault(); saveProject(); return; }
       if (e.key === 'd') { e.preventDefault(); duplicateSelected(); return; }
       if (e.key === 'z') { e.preventDefault(); undoAction(); return; }
@@ -814,6 +956,7 @@ function wireKeyboard() {
 const COMMANDS = [
   { label: 'Añadir Columna HEB 200',   icon: 'fa-building',       action: () => createProfile('HEB','200',1,'column'),  group: 'Estructura' },
   { label: 'Añadir Viga IPE 200',       icon: 'fa-building',       action: () => createProfile('IPE','200',1,'beam'),     group: 'Estructura' },
+  { label: 'Añadir Viga VOID · IPE 300', icon: 'fa-building',      action: () => createProfile('VOID','300',3,'beam'),    group: 'Estructura' },
   { label: 'Añadir Viga HEB 200',       icon: 'fa-building',       action: () => createProfile('HEB','200',1,'beam'),     group: 'Estructura' },
   { label: 'Añadir Columna HEA 200',    icon: 'fa-building',       action: () => createProfile('HEA','200',1,'column'),  group: 'Estructura' },
   { label: 'Añadir Canal UPN 200',      icon: 'fa-building',       action: () => createProfile('UPN','200',1,'beam'),    group: 'Estructura' },
@@ -824,7 +967,12 @@ const COMMANDS = [
   { label: 'Añadir Casquillo L',        icon: 'fa-chevron-right',  action: () => createPlate('cleat', 0.1, 0.1, 0.01),   group: 'Conexiones' },
   { label: 'Añadir Apoyo Neopreno',     icon: 'fa-square',         action: () => createPlate('neoprene', 0.15, 0.2, 0.015),group: 'Conexiones' },
   { label: 'Añadir Tornillo M16',       icon: 'fa-gears',          action: () => createFastener('bolt','M16'),           group: 'Tornillería' },
+  { label: 'Colocar tornillo completo', icon: 'fa-gears', action: () => createFastener('bolt', 'M16', 'add-bolt-set'), group: 'Tornillería' },
+  { label: 'Matriz de tornillos en placa', icon: 'fa-table-cells', action: () => proController.presetManager.openBoltMatrix(), group: 'Tornillería' },
   { label: 'Duplicar selección',        icon: 'fa-clone',          action: duplicateSelected,   kbd: 'Ctrl+D',           group: 'Edición' },
+  { label: 'Biblioteca de nudos constructivos', icon: 'fa-shapes', action: () => constructionLibrary.show(), group: 'Familias / Grupos' },
+  { label: 'Agrupar piezas seleccionadas', icon: 'fa-object-group', action: groupSelected, kbd: 'Ctrl+G', group: 'Familias / Grupos' },
+  { label: 'Desagrupar piezas seleccionadas', icon: 'fa-object-ungroup', action: ungroupSelected, kbd: 'Ctrl+Shift+G', group: 'Familias / Grupos' },
   { label: 'Eliminar selección',        icon: 'fa-trash-can',      action: deleteSelected,      kbd: 'Del',              group: 'Edición' },
   { label: 'Aislar selección',          icon: 'fa-eye',            action: isolateSelected,                              group: 'Edición' },
   { label: 'Mostrar todo',              icon: 'fa-eye',            action: showAll,             kbd: 'Alt+I',            group: 'Edición' },
@@ -912,16 +1060,20 @@ function wireCommandPalette() {
 // ─── UNDO / REDO ──────────────────────────────────────────────
 function captureState() {
   proController?.resetTransientState({ refresh: false });
-  return sceneManager.objects.map(serializeBIMObject);
+  return { objects: sceneManager.objects.map(serializeBIMObject), sections: sectionViews?.exportState() };
 }
 
 function applyState(stateData) {
+  setTool('select');
+  measureTool.clearMeasurements();
   proController?.resetTransientState({ refresh: false });
   sceneManager.detachGizmo();
   selectTool.selectedSet.forEach(object => object.setSelected?.(false));
   selectTool.selectedSet.clear();
   selectTool.selected = null;
-  restoreProject({ objects: Array.isArray(stateData) ? stateData : [] }, sceneManager);
+  sectionViews?.close();
+  restoreProject({ objects: Array.isArray(stateData) ? stateData : stateData?.objects || [] }, sceneManager);
+  sectionViews?.importState(stateData?.sections);
   loadManager?.rebuildAll();
   propsPanel.update(null);
   updateMiniTransform(null);
@@ -930,11 +1082,16 @@ function applyState(stateData) {
 }
 
 function pushUndo() {
+  const state = captureState();
+  if (JSON.stringify(state) === JSON.stringify(_undoStack[_undoPointer])) {
+    refreshWorkspace();
+    return;
+  }
   _undoStack.splice(_undoPointer + 1);
-  _undoStack.push(captureState());
+  _undoStack.push(state);
   if (_undoStack.length > 50) _undoStack.shift();
   _undoPointer = _undoStack.length - 1;
-  if (_appSettings.autosave && sceneManager) {
+  if (_appSettings.autosave && sceneManager && !guidedTour?.active) {
     try { localStorage.setItem('estructuras-pro:auto', JSON.stringify(_serializeScene())); } catch (_) {}
   }
   refreshWorkspace();
@@ -958,16 +1115,7 @@ function redoAction() {
 
 // ─── CLONE HELPER ──────────────────────────────────────────────
 function _cloneBIM(src) {
-  let dup;
-  if (src.type === 'profile') dup = new Profile(src.params.series, src.params.size, src.params.length, src.params.orientation, src.params);
-  else if (src.type === 'plate') { dup = new Plate(src.params.subtype, src.params.width, src.params.height, src.params.thickness); dup.update(src.params); }
-  else if (src.type === 'fastener') { dup = new Fastener(src.params.subtype, src.params.metric, src.params.shankLength); dup.update(src.params); }
-  else return null;
-  if (src.color) dup.setColor(src.color);
-  if (src.steelGrade) { dup.steelGrade = src.steelGrade; if (dup.type === 'profile') dup.update(dup.params); }
-  dup.mesh.quaternion.copy(src.mesh.quaternion);
-  dup.mesh.scale.copy(src.mesh.scale);
-  return dup;
+  return cloneSelection([src], new THREE.Vector3())[0] || null;
 }
 
 // ─── ARRAY LINEAR ─────────────────────────────────────────────
@@ -1094,21 +1242,30 @@ function _serializeScene() {
   proController?.resetTransientState({ refresh: false });
   return serializeProject(sceneManager.objects, {
     project: _currentProjectName,
-    settings: { units: document.documentElement.dataset.units || 'metric' },
+    settings: { units: document.documentElement.dataset.units || 'metric', sectionViews: sectionViews?.exportState() },
   });
 }
 
 function _deserializeScene(data) {
   if (!data || !Array.isArray(data.objects)) return 0;
+  setTool('select');
+  measureTool.clearMeasurements();
   proController?.resetTransientState({ refresh: false });
   sceneManager.detachGizmo();
+  sceneManager.cancelCameraMotion();
   selectTool.selectedSet.forEach(object => object.setSelected?.(false));
   selectTool.selectedSet.clear();
   selectTool.selected = null;
   propsPanel.update(null);
   updateMiniTransform(null);
   proController?.visualizer.clear();
+  sectionViews?.close();
   const restored = restoreProject(data, sceneManager);
+  sectionViews?.importState(data.settings?.sectionViews);
+  if (!sectionViews?.active) {
+    sceneManager.setCameraView('iso');
+    sceneManager.fitAll(1.25);
+  }
   loadManager?.rebuildAll();
   if (data.project) {
     _currentProjectName = data.project;
@@ -1191,6 +1348,7 @@ function exportProject() {
 function showToast(message, duration = 2000) {
   const container = document.getElementById('toast-container');
   if (!container) return;
+  while (container.children.length >= 2) container.firstElementChild.remove();
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = message;

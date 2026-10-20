@@ -72,6 +72,8 @@ export class Fastener extends BIMElement {
       includeNut: options.includeNut,
       includeWashers: options.includeWashers,
       doubleNut: options.doubleNut === true,
+      tipProtrusion: options.tipProtrusion ?? 0,
+      components: options.components ? structuredClone(options.components) : {},
     });
     this.color = '#a0a0a8';
     this._computeProperties();
@@ -84,6 +86,42 @@ export class Fastener extends BIMElement {
 
   _isCompleteBolt() {
     return this.params.assemblyMode === 'through-bolt' || this.params.includeNut === true || this.params.includeWashers === true;
+  }
+
+  getBoltComponents() {
+    if (this.params.subtype !== 'bolt' || !this._isCompleteBolt()) return [];
+    const data = this._metricData(), tip = Number(this.params.tipProtrusion) || 0;
+    const defaults = [
+      { id: 'nut', label: 'Tuerca', kind: 'nut', x: 0, y: tip + data.nutH / 2, z: 0, rotation: 0,
+        thickness: data.nutH, acrossFlats: data.s, enabled: this.params.includeNut !== false },
+      { id: 'nutWasher', label: 'Arandela bajo tuerca', kind: 'washer', x: 0,
+        y: tip + data.nutH + data.washerT / 2, z: 0, rotation: 0,
+        thickness: data.washerT, outerDiameter: data.washerOD, innerDiameter: data.washerID,
+        enabled: this.params.includeWashers !== false },
+      { id: 'headWasher', label: 'Arandela bajo cabeza', kind: 'washer', x: 0,
+        y: this.params.shankLength - data.washerT / 2, z: 0, rotation: 0,
+        thickness: data.washerT, outerDiameter: data.washerOD, innerDiameter: data.washerID,
+        enabled: this.params.includeWashers !== false },
+    ];
+    return defaults.map(component => ({ ...component, ...this.params.components?.[component.id],
+      ...(this.params.components?.[component.id]?.removed ? {enabled:false} : {}),
+      id: component.id, label: component.label, kind: component.kind }));
+  }
+
+  getEditableBoltComponents() {
+    if(!this._isCompleteBolt() || this.params.subtype!=='bolt')return [];
+    const bolt={id:'bolt',label:'Tornillo · cabeza y vástago',kind:'bolt',x:0,y:0,z:0,rotation:0,rx:0,rz:0,
+      enabled:true,...this.params.components?.bolt,thickness:this.params.shankLength};
+    if(bolt.removed)bolt.enabled=false;
+    return [bolt,...this.getBoltComponents()];
+  }
+
+  updateBoltComponent(id, values) {
+    if (!this.getEditableBoltComponents().some(component => component.id === id)) return;
+    if(values.enabled===true)values={...values,removed:false};
+    if(id==='bolt' && Number.isFinite(values.thickness))this.params.shankLength=values.thickness;
+    this.update({ components: { ...this.params.components,
+      [id]: { ...this.params.components?.[id], ...values } } });
   }
 
   _computeProperties() {
@@ -100,7 +138,13 @@ export class Fastener extends BIMElement {
 
     if (subtype === 'bolt') {
       volumeMm3 += hexArea * data.headH;
-      if (this._isCompleteBolt()) volumeMm3 += nutArea * data.nutH + 2 * washerArea * data.washerT;
+      if(this.getEditableBoltComponents().find(part=>part.id==='bolt')?.enabled===false)volumeMm3=0;
+      for (const component of this.getBoltComponents()) if (component.enabled) {
+        const area = component.kind === 'nut'
+          ? Math.max(0, Math.sqrt(3) * component.acrossFlats ** 2 / 2 - Math.PI * (d * 1.1) ** 2 / 4)
+          : Math.PI * (component.outerDiameter ** 2 - component.innerDiameter ** 2) / 4;
+        volumeMm3 += area * component.thickness;
+      }
     } else if (subtype === 'stud') {
       const headDiameter = data.d * 1.6;
       volumeMm3 += Math.PI * headDiameter ** 2 / 4 * data.d * 0.35;
@@ -163,7 +207,7 @@ export class Fastener extends BIMElement {
     const geometry = new THREE.ExtrudeGeometry(
       this._hexShape(mm(data.s), withHole ? mm(data.d) * 0.55 : 0),
       {
-        depth: height,
+        depth: height - 2 * bevel,
         bevelEnabled: true,
         bevelThickness: bevel,
         bevelSize: bevel,
@@ -171,7 +215,7 @@ export class Fastener extends BIMElement {
         curveSegments: 10,
       },
     );
-    geometry.translate(0, 0, -height / 2);
+    geometry.translate(0, 0, -(height - 2 * bevel) / 2);
     const mesh = this._tag(new THREE.Mesh(geometry, material), name, role);
     mesh.rotation.x = -Math.PI / 2;
     return mesh;
@@ -209,17 +253,24 @@ export class Fastener extends BIMElement {
   }
 
   _buildBolt(group, data, material) {
+    const assemblyGroup=group;
+    const bolt=this.getEditableBoltComponents().find(component=>component.id==='bolt');
+    if(bolt){
+      group=new THREE.Group();group.name=bolt.label;group.userData.fastenerComponentId='bolt';
+      group.position.set(mm(bolt.x),mm(bolt.y),mm(bolt.z));
+      group.rotation.set(THREE.MathUtils.degToRad(bolt.rx||0),THREE.MathUtils.degToRad(bolt.rotation||0),THREE.MathUtils.degToRad(bolt.rz||0));
+      if(bolt.enabled)assemblyGroup.add(group);
+    }
     const shankLength = mm(this.params.shankLength);
     const radius = mm(data.d) / 2;
     const headHeight = mm(data.headH);
-    const nutHeight = mm(data.nutH);
-    const washerThickness = mm(data.washerT);
     const requestedThread = Number(this.params.threadLength);
     const threadLength = Math.min(
       shankLength * 0.65,
       mm(Number.isFinite(requestedThread) && requestedThread > 0 ? requestedThread : Math.max(2.5 * data.d, 35)),
     );
 
+    if(!bolt || bolt.enabled) {
     const shank = this._tag(
       new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.985, radius * 0.985, shankLength, 12), material),
       'Vástago liso',
@@ -238,19 +289,20 @@ export class Fastener extends BIMElement {
     const head = this._hexMesh(data, headHeight, material, 'Cabeza hexagonal', 'head');
     head.position.y = shankLength + headHeight / 2;
     group.add(head);
+    }
 
     if (this._isCompleteBolt()) {
-      const headWasher = this._washerMesh(data, material, 'Arandela bajo cabeza');
-      headWasher.position.y = shankLength - washerThickness / 2;
-      group.add(headWasher);
-
-      const nut = this._hexMesh(data, nutHeight, material, 'Tuerca hexagonal', 'nut', true);
-      nut.position.y = nutHeight / 2;
-      group.add(nut);
-
-      const nutWasher = this._washerMesh(data, material, 'Arandela bajo tuerca');
-      nutWasher.position.y = nutHeight + washerThickness / 2;
-      group.add(nutWasher);
+      for (const component of this.getBoltComponents()) {
+        if (!component.enabled) continue;
+        const mesh = component.kind === 'nut'
+          ? this._hexMesh({ ...data, s: component.acrossFlats }, mm(component.thickness), material, component.label, 'nut', true)
+          : this._washerMesh({ ...data, washerT: component.thickness, washerOD: component.outerDiameter,
+            washerID: component.innerDiameter }, material, component.label);
+        mesh.position.set(mm(component.x), mm(component.y), mm(component.z));
+        mesh.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(component.rx || 0), THREE.MathUtils.degToRad(component.rotation || 0), THREE.MathUtils.degToRad(component.rz || 0))));
+        mesh.userData.fastenerComponentId = component.id;
+        assemblyGroup.add(mesh);
+      }
     }
   }
 
@@ -358,7 +410,8 @@ export class Fastener extends BIMElement {
     this.mesh = group;
     this._applyUserData();
     this.mesh.userData.pivot = subtype === 'anchor' ? 'plate-top' : subtype === 'stud' ? 'plate-face' : subtype === 'bolt' ? 'thread-end' : 'bearing-face';
-    this.mesh.userData.componentCount = group.children.filter(child => child.isMesh).length;
+    this.mesh.userData.componentCount = this._isCompleteBolt() && subtype==='bolt'
+      ? this.getEditableBoltComponents().filter(part=>part.enabled).length : group.children.filter(child => child.isMesh).length;
   }
 
   update(params) {

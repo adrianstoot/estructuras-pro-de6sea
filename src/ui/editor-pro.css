@@ -830,6 +830,49 @@ html:root[data-theme="light"] #sidebar .model-search input::-webkit-input-placeh
 #tut-modal .tut-pane h2 { color:#29363e !important; border-color:#dce0dc !important; }
 #tut-modal .tut-pane p, #tut-modal .tut-workflow-list { color:#4a5860 !important; }
 .tut-workflow-list { display:grid; gap:12px; margin:16px 0; padding-left:23px; line-height:1.55; }
+
+/* Compact, light canvas control for the per-profile inertia axes. */
+#inertia-axes-toggle.canvas-axes-toggle {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #52636b;
+  background: #fbfaf6;
+  border: 1px solid #bdc8cb;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(32, 47, 55, .2);
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+#inertia-axes-toggle.canvas-axes-toggle:hover {
+  background: #fff;
+  border-color: #829ba5;
+  box-shadow: 0 2px 6px rgba(32, 47, 55, .24);
+}
+#inertia-axes-toggle.canvas-axes-toggle:focus-visible {
+  outline: 2px solid #418fb9;
+  outline-offset: 2px;
+}
+#inertia-axes-toggle.canvas-axes-toggle svg {
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#inertia-axes-toggle .axis-x { stroke: #0088c9; }
+#inertia-axes-toggle .axis-y { stroke: #d87518; }
+#inertia-axes-toggle circle { fill: #fbfaf6; stroke: #52636b; stroke-width: 1.5; }
+#inertia-axes-toggle[aria-pressed="false"] .axis-x,
+#inertia-axes-toggle[aria-pressed="false"] .axis-y,
+#inertia-axes-toggle[aria-pressed="false"] circle { stroke: #8c989c; }
 .tut-workflow-list li { padding-left:4px; }
 .tut-note { padding:12px 14px; border-left:3px solid #5595b5; border-radius:0 8px 8px 0; background:#edf3f2; color:#40545e !important; }
 .tut-workshop-table th { color:#33444d !important; background:#eff1ed; }
@@ -1077,6 +1120,9 @@ html:root[data-theme="light"] #sidebar .model-search input::-webkit-input-placeh
 :root { --header-h:42px; --ribbon-h:145px; }
 #header {
   display:grid !important;
+  height:var(--header-h) !important;
+  min-height:var(--header-h) !important;
+  grid-template-rows:minmax(0,1fr) !important;
   grid-template-columns:28px auto minmax(220px,1fr) auto !important;
   align-items:center !important;
   gap:7px !important;
@@ -1277,6 +1323,48 @@ html:root[data-theme="light"] #sidebar .model-search input::-webkit-input-placeh
   grid-template-rows:30px 34px minmax(0,1fr) !important;
   overflow:hidden !important;
 }
+/* Keep engineering views reachable on compact desktop windows. */
+@media (min-width:721px) {
+  html,body { width:100%; height:100%; overflow:hidden; }
+  #app { max-height:100dvh; overflow:hidden; }
+  #status-bar { height:var(--status-h) !important; min-height:0 !important; overflow:hidden; }
+}
+@media (min-width:980px) and (max-width:1179px) {
+  :root { --sidebar-w:220px; --panel-w:280px; --canvas-min:320px; }
+  .model-browser { display:grid !important; }
+}
+@media (max-width:979px) {
+  #sidebar { padding:0 !important; }
+  .sidebar-toolrail { margin:0 !important; }
+  .model-browser { display:none !important; }
+  html.model-browser-open:not(.model-browser-collapsed) .model-browser {
+    display:grid !important;
+    position:fixed;
+    left:44px;
+    top:calc(var(--header-h) + var(--ribbon-h));
+    bottom:var(--status-h);
+    width:min(260px,calc(100vw - 52px));
+    height:auto !important;
+    z-index:1250;
+    border:1px solid var(--ep-line-soft);
+    box-shadow:6px 0 18px #16344430;
+  }
+}
+html.model-browser-collapsed { --sidebar-w:44px; }
+html.model-browser-collapsed .model-browser { display:none !important; }
+html.model-browser-collapsed #sidebar { display:block !important; }
+html.model-browser-collapsed .sidebar-toolrail { display:flex !important; width:44px; height:100%; }
+.weld-tool-hint {
+  position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
+  z-index:1050; max-width:calc(100% - 100px); padding:8px 12px;
+  border:1px solid #9db8c6; border-radius:4px; background:#f7fbf9f2;
+  color:#275774; font:600 11px/1.4 Inter,"Segoe UI",sans-serif;
+  box-shadow:0 2px 8px #173c5218; pointer-events:none; text-align:center;
+}
+.weld-tool-hint[hidden] { display:none; }
+.weld-tool-hint.is-warning { color:#8a4a23; border-color:#d7af86; background:#fff7ecf5; }
+:root[data-theme="dark"] .weld-tool-hint { background:#182b36f2; color:#dbedf7; }
+:root[data-theme="dark"] .weld-tool-hint.is-warning { background:#342b22f2; color:#ffd5a7; }
 .model-tree {
   min-height:0 !important;
   height:100% !important;
@@ -1336,3 +1424,13 @@ html:root[data-theme="light"] #sidebar .model-search input::-webkit-input-placeh
   .ribbon-category-bar { padding-inline:3px; }
   .ribbon-category-tab { flex:0 0 auto !important; min-width:80px; padding-inline:8px !important; }
 }
+
+#clear-editor.canvas-clear {left:auto;right:10px;color:#547181;background:#f6fafc;border-color:#afc4cf;}
+#clear-editor:hover {color:#bb4545;background:#fff1f0;}
+
+.header-history {display:flex;align-items:center;gap:2px;white-space:nowrap;}
+.header-history .header-btn {width:24px!important;min-width:24px!important;height:24px!important;padding:0!important;font-size:18px;justify-content:center;}
+#clear-editor.canvas-clear {position:absolute;bottom:8px;right:8px;z-index:30;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid #bdc8cb;border-radius:6px;box-shadow:0 1px 4px #202f3733;cursor:pointer;}
+#clear-editor svg {width:18px;height:18px;}
+
+.header-history .header-btn {font-size:18px!important;line-height:1!important;color:#3d6176!important;}

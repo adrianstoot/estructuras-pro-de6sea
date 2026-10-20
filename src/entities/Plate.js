@@ -129,6 +129,7 @@ export class Plate extends BIMElement {
     }
     const names = {
       base: 'Placa Base',
+      'support-bracket': 'Cartabón de apoyo',
       'gusset-square': 'Cartela Rectangular',
       'gusset-triangle': 'Cartela Triangular',
       'gusset-custom': 'Cartela Especial',
@@ -139,6 +140,11 @@ export class Plate extends BIMElement {
     };
     this.designation = names[subtype] || 'Chapa';
     this.area = area * 10000;
+    if (subtype === 'support-bracket') {
+      const depth = Math.max(thickness * 3, finite(this.params.legDepth, width * .65));
+      area = width * depth * 1.28 + width * .64 * Math.max(0, finite(this.params.height) - 2 * thickness);
+      this.area = area * 10000;
+    }
     this.mass = area * thickness * (subtype === 'neoprene' ? NEOPRENE_DENSITY : STEEL_DENSITY);
     this.tw = thickness * 1000;
     this.tf = thickness * 1000;
@@ -185,7 +191,24 @@ export class Plate extends BIMElement {
       material.roughness = 0.9;
       material.metalness = 0;
     }
-    if (subtype === 'cleat') {
+    if (subtype === 'support-bracket') {
+      const group = new THREE.Group();
+      const depth = Math.max(thickness * 3, finite(this.params.legDepth, width * .65));
+      const flange = (w, y, name) => {
+        const part = this._configureMesh(new THREE.Mesh(new THREE.BoxGeometry(w, thickness, depth), material), name);
+        part.position.set(-width / 2 + w / 2, y, 0); group.add(part);
+      };
+      flange(width, height / 2 - thickness / 2, 'Ala superior de apoyo');
+      flange(width * .28, -height / 2 + thickness / 2, 'Ala inferior');
+      const shape = new THREE.Shape();
+      shape.moveTo(-width / 2, -height / 2 + thickness);
+      shape.lineTo(-width / 2 + width * .28, -height / 2 + thickness);
+      shape.lineTo(width / 2, height / 2 - thickness);
+      shape.lineTo(-width / 2, height / 2 - thickness); shape.closePath();
+      const web = new THREE.ExtrudeGeometry(shape, {depth: thickness, bevelEnabled:false}); web.translate(0,0,-thickness/2);
+      group.add(this._configureMesh(new THREE.Mesh(web, material), 'Alma inclinada'));
+      this.mesh = group;
+    } else if (subtype === 'cleat') {
       this.mesh = this._buildCleat(material);
     } else {
       const holes = this._normalisedHoles();

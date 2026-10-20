@@ -138,7 +138,7 @@ export class CustomPartEditor {
             <label>Nombre<input name="name" value="Rigidizador personalizado" maxlength="60"></label>
             <h3>Geometría y acabado</h3>
             <label>Espesor (mm)<input name="thickness" type="number" min="1" max="200" step="1" value="12"></label>
-            <label>Desfase del plano (mm)<input name="planeOffset" type="number" step="1" value="0"></label>
+            <label>Desfase del plano (mm)<input name="planeOffset" type="number" step="0.01" value="0"></label>
             <label>Rejilla (mm)<select name="snap"><option value="0">Libre</option><option value="1" selected>1</option><option value="2">2</option><option value="5">5</option><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></label>
             <label class="part-editor__snap-toggle"><span>Captura a vértices y aristas</span><input name="geometrySnap" type="checkbox" checked></label>
             <label>Bisel (mm)<input name="bevel" type="number" min="0" max="20" step="0.5" value="0"></label>
@@ -363,6 +363,23 @@ export class CustomPartEditor {
         }
         });
       });
+      const referenceObjects = selected?.mesh ? [selected] : scene.objects;
+      for (const object of referenceObjects) {
+        if (!object.getInertiaReferences || !visible(object.mesh)) continue;
+        const references = object.getInertiaReferences();
+        for (const ref of references.points) {
+          const screen = screenForWorld(ref.point);
+          if (screen.depth < -1 || screen.depth > 1) continue;
+          const delta = ref.point.clone().sub(planeOrigin);
+          snapTargets.push({ screen, uv: { x: delta.dot(planeRight) * 1000, y: delta.dot(planeUp) * 1000 }, world: ref.point, kind: 'CENTRO C' });
+        }
+        for (const ref of references.segments) {
+          const a = screenForWorld(ref.a), b = screenForWorld(ref.b);
+          if (a.depth < -1 || a.depth > 1 || b.depth < -1 || b.depth > 1) continue;
+          const toUV = point => { const delta = point.clone().sub(planeOrigin); return { x: delta.dot(planeRight) * 1000, y: delta.dot(planeUp) * 1000 }; };
+          projectedEdges.push({ a, b, aUV: toUV(ref.a), bUV: toUV(ref.b), aWorld: ref.a, bWorld: ref.b, kind: `EJE ${ref.axis.toUpperCase()}` });
+        }
+      }
     };
     const updatePlaneOffset = () => {
       planeOrigin.copy(basePlaneOrigin).addScaledVector(planeNormal, (Number(read('planeOffset').value) || 0) / 1000);
@@ -447,6 +464,9 @@ export class CustomPartEditor {
       overlay.querySelector('[data-status]').textContent = validationMessage || (closed
         ? valid ? 'Contorno válido. Puede crear la pieza.' : 'Contorno inválido: revise cruces, lados menores de 0,01 mm y área.'
         : `${points.length} vértices · cierre en el primer punto o pulse Enter. ${selectedPointIndex >= 0 ? `Vértice ${selectedPointIndex + 1} seleccionado.` : ''}`);
+      overlay.dispatchEvent(new CustomEvent('part-outline-changed', {
+        bubbles: true, detail: { points: points.map(point => ({ x: point.x, y: point.y })), closed, valid },
+      }));
     };
     const draw = () => {
       refreshImageRect();
@@ -517,12 +537,12 @@ export class CustomPartEditor {
           const t = THREE.MathUtils.clamp(((mouseX - edge.a.x) * dx + (mouseY - edge.a.y) * dy) / length2, 0, 1);
           const sx = edge.a.x + dx * t; const sy = edge.a.y + dy * t;
           const distance = Math.hypot(sx - mouseX, sy - mouseY);
-          const keepVertex = closest?.kind === 'VÉRTICE' && distance > closestDistance - 3 * pixelScale;
+          const keepVertex = ['VÉRTICE','CENTRO C'].includes(closest?.kind) && distance > closestDistance - 3 * pixelScale;
           if (distance < closestDistance && !keepVertex) {
             closestDistance = distance;
             closest = {
               uv: { x: edge.aUV.x + (edge.bUV.x - edge.aUV.x) * t, y: edge.aUV.y + (edge.bUV.y - edge.aUV.y) * t },
-              kind: 'ARISTA',
+              kind: edge.kind || 'ARISTA',
             };
           }
         }

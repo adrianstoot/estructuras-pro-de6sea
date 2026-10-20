@@ -11,6 +11,7 @@ export class BIMElement {
     this.type = type;
     this.params = { ...params };
     this.mesh = null;
+    this._sceneManager = null;
     this.color = '#9aabb8';
     this.steelGrade = 'S275 JR';
     this.designation = '';
@@ -42,11 +43,13 @@ export class BIMElement {
     const parent = this.mesh.parent;
     const pos = this.mesh.position.clone();
     const rot = this.mesh.rotation.clone();
+    const scale = this.mesh.scale.clone();
     if (parent) parent.remove(this.mesh);
     this._disposeMesh();
     this.buildMesh();
     if (this.mesh) {
       this.mesh.position.copy(pos);
+      this.mesh.scale.copy(scale);
       if (this.params.orientation !== 'column') {
         this.mesh.rotation.copy(rot);
       } else {
@@ -54,6 +57,9 @@ export class BIMElement {
         this.mesh.rotation.z = rot.z;
       }
       if (parent) parent.add(this.mesh);
+      this._sceneManager?._applyVisualModeToObject(this);
+      this._originalMaterials.clear();
+      if (this._isSelected) this.setSelected(true);
     }
   }
 
@@ -92,7 +98,7 @@ export class BIMElement {
           });
         }
         child.material.emissive = new THREE.Color(0x4488ff);
-        child.material.emissiveIntensity = 0.25;
+        child.material.emissiveIntensity = 0.08;
       } else {
         const orig = this._originalMaterials.get(child.uuid);
         if (orig) {
@@ -111,11 +117,6 @@ export class BIMElement {
       if (child.isMesh && child.material && child.material.color) {
         child.material.color.copy(col);
         child.material.needsUpdate = true;
-        // Update originals so deselect doesn't revert
-        this._originalMaterials.set(child.uuid, {
-          emissive: child.material.emissive ? child.material.emissive.clone() : new THREE.Color(0),
-          emissiveIntensity: child.material.emissiveIntensity || 0,
-        });
       }
     });
   }

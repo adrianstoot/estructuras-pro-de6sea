@@ -39,7 +39,7 @@ export class Header {
       <div class="header-project-area">
         <span class="header-project-label">ESTRUCTURAS PRO 2026 ·</span>
         <input type="text" id="project-name-input" value="Sin título" placeholder="Nombre del proyecto…" spellcheck="false">
-        <span class="header-view-context">· VISTA 3D: GENERAL</span>
+        <div class="header-history"><button type="button" class="header-btn header-btn-icon" id="btn-undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">←</button><button type="button" class="header-btn header-btn-icon" id="btn-redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">→</button><span class="header-view-context">· VISTA 3D: GENERAL</span></div>
       </div>
 
       <div class="header-actions">
@@ -68,6 +68,8 @@ export class Header {
     this.el.querySelector('#btn-theme').addEventListener('click', () => {
       this.setTheme(!this._dark);
     });
+    this.el.querySelector('#btn-undo').addEventListener('click', () => this.onUndo?.());
+    this.el.querySelector('#btn-redo').addEventListener('click', () => this.onRedo?.());
     this.el.querySelector('#btn-save').addEventListener('click', () => this.onSave?.());
     this.el.querySelector('#btn-export').addEventListener('click', () => this.onExport?.());
     this.el.querySelector('#btn-new').addEventListener('click', () => this.onNew?.());

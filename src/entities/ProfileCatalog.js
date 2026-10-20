@@ -1,3 +1,6 @@
+import { getSectionGeometry, getSectionAxisData } from './SectionGeometry.js';
+import { resolveVoidLayout } from './VoidGeometry.js';
+
 /**
  * ProfileCatalog — Complete structural steel profile catalog.
  * Based on EN 10025 / Eurocódigo 3 / CTE DB SE-A (Normativa española).
@@ -240,9 +243,12 @@ export const SHS = {
 };
 
 // ─── CATALOG INDEX ──────────────────────────────────────────────
-export const PROFILE_CATALOG = { IPE, HEB, HEA, IPN, UPN, L, CHS, SHS };
+export const VOID = Object.fromEntries(Object.entries(IPE).map(([size, data]) => [size, {
+  h: data.h * 1.5, baseH: data.h, b: data.b, tw: data.tw, tf: data.tf, r: data.r,
+}]));
+export const PROFILE_CATALOG = { IPE, HEB, HEA, IPN, UPN, L, CHS, SHS, VOID };
 
-export const SERIES_LIST = ['IPE', 'HEB', 'HEA', 'IPN', 'UPN', 'L', 'CHS', 'SHS'];
+export const SERIES_LIST = ['IPE', 'HEB', 'HEA', 'IPN', 'UPN', 'L', 'CHS', 'SHS', 'VOID'];
 
 // ─── HELPER FUNCTIONS ──────────────────────────────────────────
 export function getSizes(series) {
@@ -258,9 +264,11 @@ export function getProfileData(series, size) {
 /**
  * Get full engineering properties for a profile
  */
-export function getEngineeringData(series, size, length, steelGrade = 'S275 JR') {
-  const data = getProfileData(series, size);
-  if (!data) return null;
+export function getEngineeringData(series, size, length, steelGrade = 'S275 JR', params = {}) {
+  const catalogData = getProfileData(series, size);
+  if (!catalogData) return null;
+  const voidLayout = series === 'VOID' ? resolveVoidLayout(catalogData, length, params) : null;
+  const data = voidLayout ? { ...catalogData, h: voidLayout.h } : catalogData;
 
   const grade = STEEL_GRADES[steelGrade] || STEEL_GRADES['S275 JR'];
 
@@ -288,6 +296,17 @@ export function getEngineeringData(series, size, length, steelGrade = 'S275 JR')
   // Derived plastic / torsional quantities, estimated when not stored
   const extras = estimateAdvancedProps(series, data);
   const elastic = estimateElasticProps(series, data);
+  const sectionGeometry = getSectionGeometry(series, data);
+  const axisData = getSectionAxisData(sectionGeometry, data);
+  let averageArea = area;
+  if (voidLayout) {
+    // Actual model volume: gross filleted section minus the six-sided voids.
+    const removedVolume = voidLayout.count * voidLayout.openingArea * data.tw;
+    area = sectionGeometry.moments.area / 100; // section at a solid web post
+    averageArea = (sectionGeometry.moments.area - removedVolume / voidLayout.lengthMm) / 100;
+    mass = averageArea / 10000 * length * grade.density;
+    sectionGeometry.modelNote = 'VOID · sección maciza entre huecos; sección variable a lo largo de la viga.';
+  }
 
   // Radii of gyration (cm)
   const iy = (elastic.Iy && area) ? Math.sqrt(elastic.Iy / area) : 0;
@@ -297,8 +316,13 @@ export function getEngineeringData(series, size, length, steelGrade = 'S275 JR')
   const sectionClass = estimateSectionClass(series, data, grade.fy);
 
   return {
-    designation: `${series} ${size}`,
+    designation: series === 'VOID' ? `VOID · IPE ${size}` : `${series} ${size}`,
+    voidLayout,
+    sectionGeometry,
+    axisData,
+    elasticEstimated: elastic.estimated,
     area,      // cm²
+    averageArea, // cm² · length-averaged actual steel area for VOID
     mass,      // kg
     tw: data.tw || data.t || 0,
     tf: data.tf || data.t || 0,
@@ -322,13 +346,13 @@ export function getEngineeringData(series, size, length, steelGrade = 'S275 JR')
     gammaM0: GAMMA_M.M0,
     gammaM1: GAMMA_M.M1,
     gammaM2: GAMMA_M.M2,
-    linearWeight: data.G || (area / 10000 * grade.density),
+    linearWeight: voidLayout ? mass / length : data.G || (area / 10000 * grade.density),
     r: data.r || 0,
   };
 }
 
 // Elastic properties for catalogues that only provide dimensions and area.
-// Results use idealised sharp-corner hollow sections. Units: cm4 and cm3.
+// Results use the nominal section contour, including radii. Units: cm4 and cm3.
 export function estimateElasticProps(series, d) {
   if (!d) return { Iy: 0, Iz: 0, Wely: 0, Welz: 0, estimated: true };
   if (d.Iy && d.Iz) {
@@ -341,16 +365,14 @@ export function estimateElasticProps(series, d) {
     const Wmm3 = Imm4 / (D / 2);
     return { Iy: Imm4 / 1e4, Iz: Imm4 / 1e4, Wely: Wmm3 / 1e3, Welz: Wmm3 / 1e3, estimated: true };
   }
-  if (series === 'SHS') {
-    const hi = Math.max(0, d.h - 2 * d.t);
-    const bi = Math.max(0, d.b - 2 * d.t);
-    const IyMm4 = (d.b * Math.pow(d.h, 3) - bi * Math.pow(hi, 3)) / 12;
-    const IzMm4 = (d.h * Math.pow(d.b, 3) - hi * Math.pow(bi, 3)) / 12;
+  if (series === 'SHS' || series === 'L' || series === 'VOID') {
+    const section = getSectionGeometry(series, d);
+    const { Ix: IyMm4, Iy: IzMm4, cx, cy } = section.moments;
     return {
       Iy: IyMm4 / 1e4,
       Iz: IzMm4 / 1e4,
-      Wely: IyMm4 / (d.h / 2) / 1e3,
-      Welz: IzMm4 / (d.b / 2) / 1e3,
+      Wely: IyMm4 / Math.max(section.h / 2 - cy, section.h / 2 + cy) / 1e3,
+      Welz: IzMm4 / Math.max(section.b / 2 - cx, section.b / 2 + cx) / 1e3,
       estimated: true,
     };
   }
@@ -366,7 +388,7 @@ export function estimateAdvancedProps(series, d) {
     return { Wply: d.Wply || 0, Wplz: d.Wplz || 0, It: d.It || 0, Iw: d.Iw || 0 };
   }
 
-  if (['IPE','HEB','HEA','IPN'].includes(series)) {
+  if (['IPE','HEB','HEA','IPN','VOID'].includes(series)) {
     const h = d.h, b = d.b, tw = d.tw, tf = d.tf;
     const hw = h - 2 * tf;          // clear web height
     // Plastic moduli (mm³ then → cm³ /1000)
@@ -425,7 +447,7 @@ export function estimateAdvancedProps(series, d) {
 export function estimateSectionClass(series, d, fy = 275) {
   if (!d) return 3;
   const eps = Math.sqrt(235 / fy);
-  if (['IPE','HEB','HEA','IPN'].includes(series)) {
+  if (['IPE','HEB','HEA','IPN','VOID'].includes(series)) {
     const cFl = (d.b - d.tw) / 2 - (d.r || 0);
     const cWeb = d.h - 2 * d.tf - 2 * (d.r || 0);
     const flRatio = cFl / d.tf;

@@ -1,0 +1,65 @@
+/* Section card uses the existing inspector row and existing canvas dimensions. */
+.section-figure { position:relative; display:block; width:fit-content; padding:0; border:0; margin:0; background:none; cursor:zoom-in; line-height:0; }
+.section-figure:disabled { cursor:default; }
+.section-figure > i { position:absolute; right:4px; bottom:4px; font-size:9px; color:#758999; background:#f6f9fa; padding:3px; border-radius:2px; }
+.section-figure:disabled > i { display:none; }
+.section-figure:focus-visible { outline:2px solid #347db2; outline-offset:2px; }
+#mini-props.section-profile-summary { display:block!important; min-width:0; width:100%; align-self:center; color:#c7d5e0; }
+.section-summary-heading { height:14px; display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.section-summary-heading strong { font-size:11px; letter-spacing:.015em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.section-summary-heading button { padding:0 2px; width:18px; height:16px; border:0; background:none; color:inherit; font-size:10px; cursor:pointer; }
+.section-summary-tabs { display:grid; grid-template-columns:1fr 1fr; height:18px; margin:1px 0; border-bottom:1px solid #385063; }
+.section-summary-tabs button { padding:0; border:0; border-bottom:2px solid transparent; background:none; color:#8ca0b0; font-size:10px; cursor:pointer; white-space:nowrap; }
+.section-summary-tabs button[aria-pressed="true"] { color:#83bde0; border-bottom-color:#4999c8; font-weight:700; }
+.section-summary-tabs small { font-size:8px; opacity:.75; }
+.section-mini-facts { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:7px; }
+.section-mini-facts > div { display:flex; align-items:baseline; justify-content:space-between; gap:2px; min-width:0; height:14px; border-bottom:1px solid #2a3d4c; }
+.section-mini-facts dt { font:500 10px Inter,Arial,sans-serif; color:#8ca0b0; white-space:nowrap; }
+.section-mini-facts dd { margin:0; color:#dae5ed; font:600 10px 'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.section-summary-foot { display:flex; align-items:center; justify-content:space-between; gap:4px; margin-top:2px; font-size:8px; line-height:10px; color:#8ca0b0; white-space:nowrap; }
+.section-facts { margin:4px 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; }
+.section-facts > div { display:flex; align-items:baseline; justify-content:space-between; gap:6px; min-height:25px; border-bottom:1px solid #2b4051; }
+.section-facts dt { font-size:11px; color:#99adbd; }
+.section-facts dd { margin:0; font:600 10px 'JetBrains Mono',monospace; color:#d4e2ed; text-align:right; white-space:nowrap; }
+.section-facts dd small { font:400 8px Inter,Arial,sans-serif; color:#99adbd; }
+.section-data-head { display:flex; align-items:center; justify-content:space-between; padding-top:7px; font-size:9px; font-weight:700; color:#98b9d0; }
+.section-data-head > span { font-size:8px; font-weight:400; opacity:.8; }
+.section-source-note { margin:8px 0 3px; font-size:10px; line-height:1.5; color:#8aa2b5; }
+.section-sheet { margin:auto; padding:0; width:min(860px,calc(100vw - 32px)); height:min(680px,calc(100dvh - 40px)); max-width:none; max-height:none; border:1px solid #405d72; border-radius:5px; color:#dbe6ee; background:#15232e; box-shadow:0 24px 90px #0005; }
+.section-sheet::backdrop { background:#0d162966; backdrop-filter:blur(3px); }
+.section-sheet[open] { display:grid; grid-template-rows:62px minmax(0,1fr); }
+.section-sheet > header { display:flex; align-items:center; justify-content:space-between; padding:0 20px; border-bottom:1px solid #385164; background:#1c2e3d; }
+.section-sheet h2 { font-size:17px; margin:0 0 4px; }
+.section-sheet header p { font-size:11px; margin:0; color:#97acbc; }
+.section-sheet header button { border:1px solid #426075; width:30px; height:30px; background:none; color:inherit; cursor:pointer; }
+.section-sheet-body { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(310px,1fr); min-height:0; }
+.section-sheet-drawing { padding:12px; min-height:0; min-width:0; }
+.section-sheet-drawing canvas { display:block; width:100%; height:100%; }
+.section-sheet-data { padding:12px 18px; overflow:auto; border-left:1px solid #385164; }
+.section-sheet-data h3 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; margin:10px 0 7px; color:#91b6d1; }
+.section-sheet-data .section-facts { grid-template-columns:1fr; }
+.section-sheet-data .section-facts dd { font-size:12px; }
+.section-sheet-data .section-facts > div { min-height:28px; }
+.section-sheet-data .section-facts dd small { font-size:10px; }
+:root[data-theme="light"] #mini-props.section-profile-summary { color:#2c414f; }
+:root[data-theme="light"] .section-summary-tabs { border-color:#d2dce2; }
+:root[data-theme="light"] .section-summary-tabs button { color:#657985; }
+:root[data-theme="light"] .section-summary-tabs button[aria-pressed="true"] { color:#246788; border-bottom-color:#347db2; }
+:root[data-theme="light"] .section-mini-facts > div,
+:root[data-theme="light"] .section-facts > div { border-color:#e0e5e5; }
+:root[data-theme="light"] .section-mini-facts dt,
+:root[data-theme="light"] .section-summary-foot,
+:root[data-theme="light"] .section-facts dt,
+:root[data-theme="light"] .section-facts dd small,
+:root[data-theme="light"] .section-source-note { color:#677c89; }
+:root[data-theme="light"] .section-mini-facts dd,
+:root[data-theme="light"] .section-facts dd { color:#273f50; }
+:root[data-theme="light"] .section-data-head { color:#425d70; }
+:root[data-theme="light"] .section-sheet { background:#faf9f5; color:#2c414f; border-color:#b7c5cc; }
+:root[data-theme="light"] .section-sheet > header { background:#eeede7; border-color:#d2d9db; }
+:root[data-theme="light"] .section-sheet header p { color:#6b7d85; }
+:root[data-theme="light"] .section-sheet header button { border-color:#c3cdd1; }
+:root[data-theme="light"] .section-sheet-data { border-color:#dbe1e2; }
+:root[data-theme="light"] .section-sheet-data h3 { color:#456a80; }
+@media(max-width:1179px) { .section-mini-facts { column-gap:4px; } }
+@media(max-width:640px) { .section-sheet-body { grid-template-columns:1fr; overflow:auto; } .section-sheet-drawing { height:320px; } .section-sheet-data { overflow:visible; border-left:0; border-top:1px solid #c3cdd1; } }

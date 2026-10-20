@@ -20,6 +20,7 @@ export class Ribbon {
           ['tool-select', 'select', 'Modificar', 'Seleccionar y editar elementos'],
           ['add-heb-col', 'heb', 'HEB', 'Crear pilar HEB 200 · 1000 mm'],
           ['add-ipe', 'ipe', 'IPE', 'Crear viga IPE 200 · 1000 mm'],
+          ['add-void', 'void', 'VOID', 'Crear viga VOID alveolar · IPE 300 · 3000 mm'],
           ['add-angle', 'angle', 'L', 'Crear perfil angular L 80×8 · 1000 mm'],
           ['add-shs', 'shs', 'shs', 'Crear tubo SHS · 1000 mm'],
           ['add-chs', 'chs', 'chs', 'Crear tubo CHS · 1000 mm'],
@@ -35,11 +36,10 @@ export class Ribbon {
         id: 'connections', category: 'UNIONES', title: 'Uniones', className: 'ribbon-group-connections', items: [
           ['add-baseplate', 'baseplate', 'Placa base', 'Crear placa base'],
           ['add-gusset-tri', 'gusset-tri', 'Cartela', 'Crear cartela triangular'],
-          ['add-gusset-sq', 'gusset-sq', 'Cartela rect.', 'Crear cartela rectangular'],
+          ['add-gusset-sq', 'support-bracket', 'Cartabón de apoyo', 'Crear cartabón con ala de apoyo, alma inclinada y ala inferior'],
           ['add-cleat', 'cleat', 'Casquillo L', 'Crear casquillo angular'],
           ['add-neoprene', 'neoprene', 'Neopreno', 'Crear apoyo de neopreno'],
-          ['add-bolt', 'bolt', 'Tornillo', 'Clic en el modelo para colocar un tornillo individual'],
-          ['bolt-matrix', 'bolt-matrix', 'Matriz', 'Crear una matriz de tornillos en la placa seleccionada'],
+          ['add-bolt-set', 'bolt-matrix', 'Tornillo completo', 'Colocar tornillo con tuerca y dos arandelas editables, con o sin superficie'],
         ],
       },
       {
@@ -138,7 +138,7 @@ export class Ribbon {
   }
 
   _rasterButton(action, asset, label, title = '') {
-    const src = `${ASSET_BASE}ui-icons/${asset}.png`;
+    const src = `${ASSET_BASE}ui-icons/${['material-clay','support-bracket'].includes(asset) ? `${asset}.svg` : `${asset}.png`}`;
     const tooltip = title && title !== label ? `${label} · ${title}` : label;
     return `<button type="button" class="ribbon-btn" data-action="${action}" title="${tooltip}" aria-label="${label}">
       <span class="ribbon-icon-frame"><img class="ribbon-raster-icon" src="${src}" alt="" draggable="false"></span>

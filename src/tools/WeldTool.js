@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WeldJoints } from '../core/WeldJoints.js';
 import { Weld } from '../entities/Weld.js';
 
 const AXIS_THRESHOLD_DEG = 7;
@@ -17,11 +18,13 @@ export class WeldTool {
     this.sceneManager = sceneManager;
     this.snapManager = snapManager;
     this.onWeldCreated = onWeldCreated;
+    this.joints = new WeldJoints(sceneManager, snapManager);
     this.active = false;
     this.axisAssist = true;
     this.axisThresholdDeg = AXIS_THRESHOLD_DEG;
     this.radius = 0.005;
     this.pointA = null;
+    this.jointSegment = null;
     this.normalA = null;
     this.bindingA = null;
     this._tempMarker = null;
@@ -35,6 +38,7 @@ export class WeldTool {
     this._effects = new Set();
     this._effectFrame = null;
     this._previousCursor = '';
+    this._hint = null;
 
     this._onKeyDown = event => {
       if (this.active && event.key === 'Escape') this.cancel();
@@ -64,7 +68,8 @@ export class WeldTool {
         canvas.style.cursor = this._previousCursor;
       }
     }
-    if (!next) this._resetPending({ keepLaser: false });
+    this._setHint(next ? 'Soldadura · acerca el cursor a una unión y marca el inicio del cordón.' : '');
+    if (!next) { this._resetPending({ keepLaser: false }); for (const effect of [...this._effects]) this._removeEffect(effect); }
   }
 
   setAxisAssist(enabled, thresholdDeg = this.axisThresholdDeg) {
@@ -75,16 +80,24 @@ export class WeldTool {
   handleClick(event) {
     if (!this.active || (event?.button != null && event.button !== 0)) return null;
     const rawEndpoint = this._pickEndpoint(event, true);
-    if (!rawEndpoint) return null;
+    if (!rawEndpoint) {
+      this._setHint(this.pointA
+        ? 'Marca el final sobre la misma junta iluminada · Esc para cancelar.'
+        : 'No hay una junta en ese punto. Acerca el cursor al contacto entre dos piezas.', true);
+      return null;
+    }
     const endpoint = this.pointA ? this._applyAxisAssist(rawEndpoint, event) : rawEndpoint;
 
     if (!this.pointA) {
       this.pointA = endpoint.point.clone();
       this.normalA = endpoint.normal?.clone() || null;
+      this.jointA = endpoint.snapType === 'joint';
+      this.jointSegment = endpoint.segment || null;
       this.bindingA = this._cloneBinding(endpoint.binding);
       this.snapManager?.setReferencePoint?.(this.pointA);
       this._showTempMarker(this.pointA);
       this._updatePreview(this.pointA, this.pointA);
+      this._setHint('Inicio fijado · marca el final sobre la misma junta · Esc para cancelar.');
       return this.pointA.clone();
     }
 
@@ -95,6 +108,7 @@ export class WeldTool {
       endpoint.binding,
       this.normalA,
       endpoint.normal,
+      this.jointA && endpoint.snapType === 'joint' && this.jointSegment?.fillet !== false,
     );
   }
 
@@ -108,11 +122,31 @@ export class WeldTool {
     const endpoint = this.pointA ? this._applyAxisAssist(rawEndpoint, event) : rawEndpoint;
     this._updateLaser(endpoint.point, event);
     if (this.pointA) this._updatePreview(this.pointA, endpoint.point);
+    else if(endpoint.segment)this._updatePreview(endpoint.segment.a,endpoint.segment.b,endpoint.segment.polyline?.map(node=>node.point));
+    this._setHint(this.pointA
+      ? `Cordón ${Math.round(this.pointA.distanceTo(endpoint.point) * 1000)} mm · clic para terminar · Esc cancela.`
+      : 'Junta detectada · marca el inicio del cordón sobre la línea iluminada.');
+  }
+
+  _setHint(message, warning = false) {
+    const container = this.sceneManager.container;
+    if (!container || typeof document === 'undefined') return;
+    if (!this._hint) {
+      this._hint = document.createElement('div');
+      this._hint.className = 'weld-tool-hint';
+      this._hint.setAttribute('role', 'status');
+      this._hint.setAttribute('aria-live', 'polite');
+      container.appendChild(this._hint);
+    }
+    this._hint.hidden = !message;
+    this._hint.classList.toggle('is-warning', warning);
+    this._hint.textContent = message;
   }
 
   cancel() {
     const hadPending = !!this.pointA;
     this._resetPending({ keepLaser: false });
+    this._setHint(this.active ? 'Soldadura · marca el inicio de una junta · Esc para salir.' : '');
     const canvas = this.sceneManager.renderer?.domElement;
     if (hadPending && canvas && typeof CustomEvent !== 'undefined') {
       canvas.dispatchEvent(new CustomEvent('weld-cancel', { bubbles: true }));
@@ -121,42 +155,21 @@ export class WeldTool {
   }
 
   _pickEndpoint(event, refreshSnap) {
-    if (refreshSnap && event && this.snapManager?.enabled) this.snapManager.update?.(event);
+    // Prepare cursor projection only; scanning every profile edge twice per
+    // pointer event made welding unusable on detailed models.
+    if (event && this.snapManager) this.snapManager.preparePointer(event);
 
-    const snapInfo = this.snapManager?.getSnapInfo?.();
-    if (snapInfo?.point && snapInfo.bimObject?.type !== 'weld') {
-      const point = snapInfo.point.clone?.() || new THREE.Vector3().fromArray(snapInfo.point);
-      let binding = this._cloneBinding(snapInfo.binding);
-      if (!binding && snapInfo.bimObject) binding = this._makeBinding(snapInfo.bimObject, point);
-      return {
-        point,
-        binding,
-        normal: snapInfo.normal?.clone?.() || null,
-        snapType: snapInfo.type,
-        bimObject: snapInfo.bimObject || null,
-      };
-    }
-
-    const hit = event ? this._raycastSurface(event) : null;
-    if (hit) {
-      return {
-        point: hit.point.clone(),
-        binding: this._cloneBinding(hit.binding),
-        normal: hit.worldNormal?.clone() || null,
-        snapType: 'surface',
-        bimObject: hit.bimObject,
-        hit,
-      };
-    }
-
-    const snapPoint = this.snapManager?.getSnapPoint?.();
-    return snapPoint ? {
-      point: snapPoint.clone(), binding: null, normal: null, snapType: 'point', bimObject: null,
-    } : null;
+    const surface = event ? this._raycastSurface(event) : null;
+    const joint = this.snapManager?._rect ? this.joints.pickNear(surface?.bimObject, this.jointSegment) : null;
+    if (joint) return {...joint, binding:this._makeBinding(joint.bimObject, joint.point)};
+    // A cord must follow one actual contact segment, never connect arbitrary
+    // surfaces or jump to another joint after the first click.
+    return null;
   }
 
   _applyAxisAssist(endpoint, event) {
-    if (!this.axisAssist || event?.altKey || !this.pointA) return endpoint;
+    if (endpoint.snapType === 'joint') return endpoint;
+    if (!this.axisAssist || event?.altKey || !this.pointA || (endpoint.bimObject && !event?.shiftKey)) return endpoint;
     const delta = new THREE.Vector3().subVectors(endpoint.point, this.pointA);
     const length = delta.length();
     if (length < 1e-8) return endpoint;
@@ -174,11 +187,21 @@ export class WeldTool {
     return { ...endpoint, point, binding, snapType: `axis-${'xyz'[axisIndex]}` };
   }
 
-  _createWeld(a, b, bindingA = null, bindingB = null, normalA = null, normalB = null) {
-    if (a.distanceToSquared(b) < 1e-10) return null;
+  _createWeld(a, b, bindingA = null, bindingB = null, normalA = null, normalB = null, fillet = false) {
+    if (a.distanceToSquared(b) < 1e-10) {
+      this._setHint('El final coincide con el inicio. Marca otro punto de la junta.', true);
+      return null;
+    }
+    const owner=this.sceneManager.objects.find(object=>object.id===bindingA?.objectId);
+    const boundA=this._cloneBinding(bindingA);
+    if(boundA && owner?.mesh && normalA)boundA.localNormal=normalA.clone().transformDirection(owner.mesh.matrixWorld.clone().invert()).toArray();
+    const path=this._seamPath(a,b);
+    if(boundA && owner?.mesh && path)boundA.localPath=path.map(node=>({point:owner.mesh.worldToLocal(new THREE.Vector3().fromArray(node.point)).toArray(),normal:new THREE.Vector3().fromArray(node.normal).transformDirection(owner.mesh.matrixWorld.clone().invert()).toArray()}));
     const weld = new Weld(a, b, this.radius, {
-      a: this._cloneBinding(bindingA),
+      a: boundA,
       b: this._cloneBinding(bindingB),
+      normal: (normalA || normalB)?.toArray(), fillet,
+      path: this._seamPath(a,b),
     });
     this.sceneManager.addObject(weld);
     weld.setHeat(1);
@@ -198,11 +221,33 @@ export class WeldTool {
       }));
     }
     this._resetPending({ keepLaser: true });
+    this._setHint(`Cordón creado · ${Math.round(weld.getLength() * 1000)} mm · marca otra junta para continuar.`);
     return weld;
+  }
+
+  _seamPath(a,b) {
+    const path=this.jointSegment?.polyline;
+    if(!path || path.length<=2)return null;
+    const locate=point=>{
+      let best=null,offset=0;
+      for(let i=0;i<path.length-1;i++) {
+        const edge=new THREE.Line3(path[i].point,path[i+1].point),t=edge.closestPointToPointParameter(point,true),q=edge.at(t,new THREE.Vector3()),length=edge.distance();
+        const distance=q.distanceToSquared(point);
+        if(!best || distance<best.distance)best={distance,at:offset+t*length,point:q,normal:path[i].normal.clone().lerp(path[i+1].normal,t).normalize()};
+        offset+=length;
+      }
+      return best;
+    };
+    const start=locate(a),end=locate(b),reverse=start.at>end.at,lo=reverse?end:start,hi=reverse?start:end;
+    const nodes=[lo];let offset=0;
+    for(let i=1;i<path.length;i++){offset+=path[i-1].point.distanceTo(path[i].point);if(offset>lo.at+1e-8 && offset<hi.at-1e-8)nodes.push(path[i]);}
+    nodes.push(hi);if(reverse)nodes.reverse();
+    return nodes.map(node=>({point:node.point.toArray(),normal:node.normal.toArray()}));
   }
 
   _resetPending({ keepLaser = false } = {}) {
     this.pointA = null;
+    this.jointSegment = null;
     this.normalA = null;
     this.bindingA = null;
     this.snapManager?.setReferencePoint?.(null);
@@ -243,7 +288,7 @@ export class WeldTool {
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.sceneManager.raycaster.setFromCamera(mouse, this.sceneManager.camera);
+    this.sceneManager.setCameraRay(this.sceneManager.raycaster, mouse);
     return this.sceneManager.raycaster.ray;
   }
 
@@ -252,7 +297,7 @@ export class WeldTool {
     const hits = this.sceneManager.raycaster.intersectObjects(
       this.sceneManager.getSelectableObjects(), true,
     );
-    for (const hit of hits) {
+    for (const hit of this.sceneManager.visibleSectionHits?.(hits) || hits) {
       if (hit.object.name === 'GroundPlane' || hit.object.name === 'GridSystem') continue;
       if (hit.object.name?.startsWith('__')) continue;
       const bimObject = this._findBIMObjectFromMesh(hit.object);
@@ -274,7 +319,7 @@ export class WeldTool {
     this._removeTempMarker();
     const geometry = new THREE.BufferGeometry().setFromPoints([point]);
     const material = new THREE.PointsMaterial({
-      color: 0xffcf6b,
+      color: 0x176589,
       size: 9,
       sizeAttenuation: false,
       depthTest: false,
@@ -332,14 +377,20 @@ export class WeldTool {
     this.sceneManager.scene.add(this._previewGroup);
   }
 
-  _updatePreview(a, b) {
+  _updatePreview(a, b, points=null) {
     this._ensurePreview();
     this._previewGroup.visible = true;
     const length = a.distanceTo(b);
-    const linePositions = this._tempLine.geometry.attributes.position;
-    linePositions.setXYZ(0, a.x, a.y, a.z);
-    linePositions.setXYZ(1, b.x, b.y, b.z);
-    linePositions.needsUpdate = true;
+    const curve=points || this._seamPath(a,b)?.map(node=>new THREE.Vector3().fromArray(node.point)) || [a,b];
+    if(this._tempLine.geometry.attributes.position.count!==curve.length) {
+      this._tempLine.geometry.dispose();
+      this._tempLine.geometry=new THREE.BufferGeometry().setFromPoints(curve);
+    } else {
+      const positions=this._tempLine.geometry.attributes.position;
+      curve.forEach((point,i)=>positions.setXYZ(i,point.x,point.y,point.z));
+      positions.needsUpdate=true;
+      this._tempLine.geometry.computeBoundingSphere();
+    }
     this._tempLine.computeLineDistances();
 
     const markerPositions = this._previewMarkers.geometry.attributes.position;
@@ -354,7 +405,8 @@ export class WeldTool {
       const direction = new THREE.Vector3().subVectors(b, a).normalize();
       this._previewBody.quaternion.setFromUnitVectors(Weld._UP, direction);
     }
-    this._previewBody.visible = length > 1e-8;
+    // Preview only the exact seam line; a cylindrical proxy hid the real corner.
+    this._previewBody.visible = false;
   }
 
   _ensureLaser() {
@@ -373,15 +425,16 @@ export class WeldTool {
     }));
     this._laserLine.renderOrder = 960;
     this._laserGroup.add(this._laserLine);
-    this._laserDot = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 10, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0xff4a2f,
-        transparent: true,
-        opacity: 0.92,
+    // A fixed pixel pointer remains precise even at extreme CAD zoom levels.
+    this._laserLine.visible = false;
+    this._laserDot = new THREE.Points(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]),
+      new THREE.PointsMaterial({
+        color: 0x176589,
+        size: 8,
+        sizeAttenuation: false,
         depthTest: false,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
       }),
     );
     this._laserDot.renderOrder = 961;
@@ -430,16 +483,17 @@ export class WeldTool {
       positions[index * 3 + 1] = point.y;
       positions[index * 3 + 2] = point.z;
       velocities.push(
-        n.clone().multiplyScalar(0.25 + Math.random() * 1.15)
-          .addScaledVector(tangent, (Math.random() - 0.5) * 1.3)
-          .addScaledVector(bitangent, (Math.random() - 0.5) * 1.3),
+        n.clone().multiplyScalar(0.035 + Math.random() * .10)
+          .addScaledVector(tangent, (Math.random() - 0.5) * .18)
+          .addScaledVector(bitangent, (Math.random() - 0.5) * .18),
       );
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const material = new THREE.PointsMaterial({
       color: 0xffb347,
-      size: 3.2,
+      size: 3.5,
+      toneMapped: false,
       sizeAttenuation: false,
       transparent: true,
       opacity: 1,
@@ -455,7 +509,8 @@ export class WeldTool {
     this.sceneManager.scene.add(light);
     this._effects.add({
       weld, particles, positions, velocities, material, light,
-      elapsed: 0, last: performance.now(), duration: 0.68,
+      elapsed: 0, last: performance.now(), duration: 1.6,
+      start: weld.pointA.clone(), end: weld.pointB.clone(), path:weld.params.path, ages: new Float32Array(SPARK_COUNT).fill(.3),
     });
     this._startEffectLoop();
   }
@@ -469,15 +524,30 @@ export class WeldTool {
         effect.last = now;
         effect.elapsed += dt;
         const life = clamp(effect.elapsed / effect.duration, 0, 1);
+        const emitter = effect.start.clone().lerp(effect.end, Math.min(1, life / .75));
+        if(effect.path?.length>2) {
+          const lengths=[0];for(let i=1;i<effect.path.length;i++)lengths.push(lengths[i-1]+new THREE.Vector3().fromArray(effect.path[i-1].point).distanceTo(new THREE.Vector3().fromArray(effect.path[i].point)));
+          const distance=Math.min(1,life/.75)*lengths[lengths.length-1];let i=0;while(i<lengths.length-2 && distance>lengths[i+1])i++;
+          emitter.fromArray(effect.path[i].point).lerp(new THREE.Vector3().fromArray(effect.path[i+1].point),(distance-lengths[i])/Math.max(1e-12,lengths[i+1]-lengths[i]));
+        }
+        effect.light.position.copy(emitter);
         for (let index = 0; index < effect.velocities.length; index += 1) {
           const velocity = effect.velocities[index];
-          velocity.y -= 3.8 * dt;
+          effect.ages[index] += dt;
+          if (life < .8 && effect.ages[index] >= .12 + (index % 7) * .025) {
+            effect.ages[index] = 0;
+            effect.positions[index*3] = emitter.x;
+            effect.positions[index*3+1] = emitter.y;
+            effect.positions[index*3+2] = emitter.z;
+            velocity.y = Math.abs(velocity.y) + .04;
+          }
+          velocity.y -= .7 * dt;
           effect.positions[index * 3] += velocity.x * dt;
           effect.positions[index * 3 + 1] += velocity.y * dt;
           effect.positions[index * 3 + 2] += velocity.z * dt;
         }
         effect.particles.geometry.attributes.position.needsUpdate = true;
-        effect.material.opacity = Math.pow(1 - life, 1.4);
+        effect.material.opacity = life < .8 ? 1 : (1-life)/.2;
         effect.light.intensity = 10 * Math.pow(1 - life, 2);
         effect.weld.setHeat(Math.pow(1 - life, 1.2));
         if (life >= 1) this._removeEffect(effect);
@@ -534,6 +604,7 @@ export class WeldTool {
 
   dispose() {
     this.setActive(false);
+    this._hint?.remove();
     if (typeof window !== 'undefined') window.removeEventListener('keydown', this._onKeyDown);
     this.sceneManager.renderer?.domElement?.removeEventListener(
       'contextmenu', this._onContextMenu, true,

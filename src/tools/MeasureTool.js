@@ -21,6 +21,18 @@ export class MeasureTool {
     window.addEventListener('keydown', this._bindKeys);
   }
 
+  clearMeasurements() {
+    this.setActive(false);
+    for (const item of this.measurements) {
+      item.label?.remove();
+      for (const key of ['line','ma','mb','arc']) {
+        const object = item[key]; if (!object) continue;
+        this.sceneManager.scene.remove(object); object.geometry?.dispose(); object.material?.dispose();
+      }
+    }
+    this.measurements = [];
+  }
+
   setMode(mode) {
     this.mode = ['distance','angle','area'].includes(mode) ? mode : 'distance';
     this.pointA = null;
@@ -61,7 +73,8 @@ export class MeasureTool {
 
   handleClick(event) {
     if (!this.active) return;
-    const snapPt = this.snapManager.getSnapPoint();
+    this.snapManager.update(event);
+    const snapPt = this.snapManager.getSnapPoint() || this.sceneManager.getSurfaceHitAtMouse(event)?.point;
     if (!snapPt) return;
 
     if (this.mode === 'angle') {
@@ -99,7 +112,8 @@ export class MeasureTool {
 
   handleMouseMove(event) {
     if (!this.active) return;
-    const snapPt = this.snapManager.getSnapPoint();
+    this.snapManager.update(event);
+    const snapPt = this.snapManager.getSnapPoint() || this.sceneManager.getSurfaceHitAtMouse(event)?.point;
     if (!snapPt) return;
 
     this._removeTempLine();
@@ -125,7 +139,7 @@ export class MeasureTool {
         const A = this._polygonArea([...this._points, snapPt]);
         const perim = this._polygonPerimeter([...this._points, snapPt, this._points[0]]);
         const center = this._polygonCentroid([...this._points, snapPt]);
-        this._tempLabel = this._createLabelDiv(`A=${(A * 1e6).toFixed(0)} mm² · P=${(perim * 1000).toFixed(0)} mm  [Enter=cerrar]`, center, true);
+        this._tempLabel = this._createLabelDiv(`A=${(A * 1e6).toFixed(2)} mm² · P=${(perim * 1000).toFixed(2)} mm  [Enter=cerrar]`, center, true);
       }
       return;
     }
@@ -138,13 +152,13 @@ export class MeasureTool {
 
     const distance = this.pointA.distanceTo(snapPt);
     const mid = new THREE.Vector3().addVectors(this.pointA, snapPt).multiplyScalar(0.5);
-    this._tempLabel = this._createLabelDiv(`${(distance * 1000).toFixed(0)} mm`, mid, true);
+    this._tempLabel = this._createLabelDiv(`${(distance * 1000).toFixed(2)} mm`, mid, true);
   }
 
   _mkDashedLine(pts) {
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineDashedMaterial({
-      color: 0xeab308, dashSize: 0.002, gapSize: 0.001, depthTest: false,
+      color: 0x176f9c, dashSize: 0.002, gapSize: 0.001, depthTest: false,
     });
     const line = new THREE.Line(geo, mat);
     line.computeLineDistances();
@@ -155,11 +169,11 @@ export class MeasureTool {
 
   _createMeasurement(a, b) {
     const dist = a.distanceTo(b);
-    const distMm = (dist * 1000).toFixed(0);
+    const distMm = (dist * 1000).toFixed(2);
 
     // Solid line
     const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
-    const mat = new THREE.LineBasicMaterial({ color: 0xeab308, depthTest: false });
+    const mat = new THREE.LineBasicMaterial({ color: 0x176f9c, depthTest: false });
     const line = new THREE.Line(geo, mat);
     line.renderOrder = 900;
     line.name = 'MeasureLine';
@@ -167,7 +181,7 @@ export class MeasureTool {
 
     // Endpoint markers (small spheres)
     const markerGeo = new THREE.SphereGeometry(0.004, 8, 8);
-    const markerMat = new THREE.MeshBasicMaterial({ color: 0xeab308, depthTest: false });
+    const markerMat = new THREE.MeshBasicMaterial({ color: 0x176f9c, depthTest: false });
     const ma = new THREE.Mesh(markerGeo, markerMat);
     ma.position.copy(a);
     ma.renderOrder = 901;
@@ -190,8 +204,8 @@ export class MeasureTool {
     div.textContent = text;
     div.style.cssText = `
       position: absolute;
-      background: rgba(234, 179, 8, 0.92);
-      color: #000;
+      background: rgba(246, 252, 255, 0.98);
+      color: #125477;
       padding: 2px 8px;
       border-radius: 2px;
       font-size: 11px;
@@ -201,23 +215,25 @@ export class MeasureTool {
       z-index: 100;
       white-space: nowrap;
       letter-spacing: 0.3px;
-      border: 1px solid rgba(0,0,0,0.2);
+      border: 1px solid #388bb4;
+      box-shadow: 0 2px 5px #1d4f6925;
     `;
     if (isTemp) div.style.opacity = '0.75';
     const container = document.getElementById('canvas-container');
     container.appendChild(div);
 
-    const cam = this.sceneManager.camera;
     const renderer = this.sceneManager.renderer;
 
     const updatePos = () => {
       if (!div.parentElement) return;
-      const projected = position.clone().project(cam);
+      const projected = position.clone().project(this.sceneManager.camera);
       const rect = renderer.domElement.getBoundingClientRect();
       const x = (projected.x + 1) / 2 * rect.width;
       const y = (-projected.y + 1) / 2 * rect.height;
-      div.style.left = (x + rect.left) + 'px';
-      div.style.top = (y + rect.top - 20) + 'px';
+      div.style.left = x + 'px';
+      div.style.top = (y - 22) + 'px';
+      div.style.transform = 'translateX(-50%)';
+      div.hidden = projected.z < -1 || projected.z > 1;
       requestAnimationFrame(updatePos);
     };
     updatePos();
@@ -261,7 +277,7 @@ export class MeasureTool {
     const angle = this._angleDeg(a, b, c);
 
     // segments a-b, b-c
-    const mat = new THREE.LineBasicMaterial({ color: 0xeab308, depthTest: false });
+    const mat = new THREE.LineBasicMaterial({ color: 0x176f9c, depthTest: false });
     const segGeo = new THREE.BufferGeometry().setFromPoints([a, b, c]);
     const segLine = new THREE.Line(segGeo, mat);
     segLine.renderOrder = 900;
@@ -280,7 +296,7 @@ export class MeasureTool {
     }
     const arcGeo = new THREE.BufferGeometry().setFromPoints(arcPts);
     const arcMat = new THREE.LineDashedMaterial({
-      color: 0xeab308, dashSize: 0.002, gapSize: 0.001, depthTest: false,
+      color: 0x176f9c, dashSize: 0.002, gapSize: 0.001, depthTest: false,
     });
     const arc = new THREE.Line(arcGeo, arcMat);
     arc.computeLineDistances();
@@ -321,14 +337,14 @@ export class MeasureTool {
     if (this._points.length < 3) return;
     const pts = [...this._points, this._points[0]];
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xeab308, depthTest: false }));
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x176f9c, depthTest: false }));
     line.renderOrder = 900;
     this.sceneManager.scene.add(line);
 
     const A = this._polygonArea(this._points);
     const P = this._polygonPerimeter(pts);
     const center = this._polygonCentroid(this._points);
-    const label = this._createLabelDiv(`A = ${(A * 1e6).toFixed(0)} mm² · P = ${(P * 1000).toFixed(0)} mm`, center, false);
+    const label = this._createLabelDiv(`A = ${(A * 1e6).toFixed(2)} mm² · P = ${(P * 1000).toFixed(2)} mm`, center, false);
 
     this.measurements.push({ type: 'area', line, label, area: A, perim: P });
     this._points = [];

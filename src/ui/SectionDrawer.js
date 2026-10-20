@@ -1,6 +1,6 @@
 /**
- * SectionDrawer v4.0 — Technical 2D cross-section diagrams
- *   · Background grid (10 mm) + frame + ISO axes (y-y teal / z-z magenta)
+ * SectionDrawer v5.0 — Technical 2D cross-section diagrams
+ *   · Background grid (10 mm) + frame + section axes (x horizontal / y vertical)
  *   · External & internal dimension lines (h, b, tw, tf, r, Ø)
  *   · CDG marker with crosshair
  *   · Theme-aware palette (dark / light)
@@ -35,16 +35,17 @@ export class SectionDrawer {
     // Reassigning the backing-store dimensions clears every pixel and resets
     // the complete 2D state (transform, clip, dash, alpha and compositing).
     // This prevents dimensions from a previous profile leaking into the next.
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    this.canvas.width = w;
-    this.canvas.height = h;
+    const w = this.width = this.canvas.clientWidth || 112;
+    const h = this.height = this.canvas.clientHeight || 112;
+    const ratio = Math.min(3, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(w * ratio);
+    this.canvas.height = Math.round(h * ratio);
     this.ctx = this.canvas.getContext('2d');
     if (!this.ctx) return;
 
     const ctx = this.ctx;
     const p = this._palette();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
@@ -59,7 +60,7 @@ export class SectionDrawer {
 
   _drawGrid(p) {
     const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.width, h = this.height;
     ctx.strokeStyle = p.grid;
     ctx.lineWidth = 1;
     const step = 12;
@@ -73,248 +74,125 @@ export class SectionDrawer {
     this.clear();
     if (!bimElement || !this.ctx) return;
 
-    const { type, params } = bimElement;
+    const { type } = bimElement;
     if (type === 'profile') {
-      const series = params.series;
-      if (['IPE', 'HEB', 'HEA', 'IPN'].includes(series))      this._drawISection(bimElement);
-      else if (series === 'UPN')                              this._drawChannel(bimElement);
-      else if (series === 'L')                                this._drawAngle(bimElement);
-      else if (series === 'CHS')                              this._drawCHS(bimElement);
-      else if (series === 'SHS')                              this._drawSHS(bimElement);
-    } else if (type === 'plate')    this._drawPlate(bimElement);
-    else if (type === 'fastener')   this._drawFastener(bimElement);
-    else if (type === 'weld')       this._drawWeld(bimElement);
-
+      this._drawProfile(bimElement);
+      return;
+    }
+    // Preserve the established non-profile drawings on their original layout.
+    const { width, height } = this;
+    this.ctx.save(); this.ctx.scale(width / 312, height / 156);
+    this.width = 312; this.height = 156;
+    if (type === 'plate') this._drawPlate(bimElement);
+    else if (type === 'fastener') this._drawFastener(bimElement);
+    else if (type === 'weld') this._drawWeld(bimElement);
     this._drawLegend(bimElement);
+    this.ctx.restore(); this.width = width; this.height = height;
   }
 
-  // ─── I-SECTION / HEB / HEA / IPN ───────────────────────────────
-  _drawISection(el) {
-    const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
-    const eng = el.engineeringData;
-    if (!eng) return;
-    const p = this._palette();
-
-    const hMM = eng.h, bMM = eng.b, twMM = eng.tw, tfMM = eng.tf, rMM = eng.r || 0;
-
-    // Leave room for dimension lines
-    const margin = { l:50, r:48, t:32, b:52 };
-    const scale = Math.min((w - margin.l - margin.r) / bMM, (h - margin.t - margin.b) / hMM);
-    const cx = w / 2, cy = h / 2 - 2;
-    const H = hMM * scale, B = bMM * scale, TW = twMM * scale, TF = tfMM * scale, R = rMM * scale;
-
-    ctx.fillStyle = p.fill;
-    ctx.strokeStyle = p.stroke;
-    ctx.lineWidth = 1.5;
-
+  _drawProfile(element) {
+    const section = element.sectionGeometry;
+    if (!section) return;
+    const ctx = this.ctx, p = this._palette(), w = this.width, h = this.height;
+    const compact = w < 220;
+    const margin = compact ? 20 : 76;
+    const scale = Math.min((w - margin * 2) / section.b, (h - margin * 2) / section.h);
+    const cx = w / 2 - (compact ? 2 : 0), cy = h / 2 - (compact ? 2 : 0);
+    const screen = (x, y) => [cx + x * scale, cy - y * scale];
+    const line = (a, b, color, dash = []) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); ctx.setLineDash([]);
+    };
+    const text = (label, x, y, color = p.label, align = 'center') => {
+      ctx.font = `600 ${compact ? 8 : 11}px Inter, Arial, sans-serif`;
+      ctx.textAlign = align; ctx.textBaseline = 'middle';
+      const width = ctx.measureText(label).width;
+      ctx.fillStyle = p.bg;
+      ctx.fillRect(x - (align === 'center' ? width / 2 : 0) - 2, y - 6, width + 4, 12);
+      ctx.fillStyle = color; ctx.fillText(label, x, y);
+    };
     ctx.beginPath();
-    ctx.moveTo(cx - B/2, cy - H/2);
-    ctx.lineTo(cx + B/2, cy - H/2);
-    ctx.lineTo(cx + B/2, cy - H/2 + TF);
-    if (R > 0) {
-      ctx.lineTo(cx + TW/2 + R, cy - H/2 + TF);
-      ctx.arcTo(cx + TW/2, cy - H/2 + TF, cx + TW/2, cy - H/2 + TF + R, R);
-      ctx.lineTo(cx + TW/2, cy + H/2 - TF - R);
-      ctx.arcTo(cx + TW/2, cy + H/2 - TF, cx + TW/2 + R, cy + H/2 - TF, R);
+    for (const contour of section.contours) {
+      contour.forEach((point, i) => { const xy = screen(point.x, point.y); if (i === 0) ctx.moveTo(...xy); else ctx.lineTo(...xy); });
+      ctx.closePath();
+    }
+    ctx.fillStyle = this._light ? '#e4ecf1' : '#26384a';
+    ctx.strokeStyle = this._light ? '#394e60' : '#adc4d8'; ctx.lineWidth = compact ? 1.2 : 1.5;
+    ctx.fill('evenodd'); ctx.stroke();
+    const { bounds: b, centroid: c } = section;
+    const C = screen(c.x, c.y);
+    const [left, top] = screen(b.minX, b.maxY), [right, bottom] = screen(b.maxX, b.minY);
+    const axisX = this._light ? '#22668b' : '#72b9e1', axisY = this._light ? '#a45020' : '#f2b184';
+    line([left - 5, C[1]], [right + 5, C[1]], axisX, [5, 3]);
+    line([C[0], top - 5], [C[0], bottom + 5], axisY, [5, 3]);
+    text('x', right + 9, C[1], axisX); text('y', C[0], top - 10, axisY);
+    ctx.fillStyle = this._light ? '#172d3d' : '#f1f6fa';
+    ctx.beginPath(); ctx.arc(...C, compact ? 2 : 3, 0, Math.PI * 2); ctx.fill();
+    if (!compact) text('C', C[0] + 10, C[1] - 10);
+    const number = value => Number(value.toFixed(2)).toLocaleString('es-ES');
+    const dimV = (x, y1, y2, symbol, value) => {
+      const color = this._light ? '#667986' : '#90a6b8';
+      line([x, y1], [x, y2], color);
+      line([x - 3, y1 - 2], [x + 3, y1 + 2], color);
+      line([x - 3, y2 - 2], [x + 3, y2 + 2], color);
+      ctx.save(); ctx.translate(x + (compact ? 7 : 13), (y1 + y2) / 2); ctx.rotate(-Math.PI / 2);
+      text(compact ? symbol : `${symbol} = ${number(value)} mm`, 0, 0, color); ctx.restore();
+    };
+    const dimH = (x1, x2, y, symbol, value) => {
+      const color = this._light ? '#667986' : '#90a6b8';
+      line([x1, y], [x2, y], color);
+      line([x1 - 2, y - 3], [x1 + 2, y + 3], color);
+      line([x2 - 2, y - 3], [x2 + 2, y + 3], color);
+      text(compact ? symbol : `${symbol} = ${number(value)} mm`, (x1 + x2) / 2, y + (compact ? 7 : 13), color);
+    };
+    if (section.series === 'CHS') {
+      dimH(left, right, bottom + (compact ? 7 : 25), 'D', section.h);
+      if (!compact) dimH(screen(-section.h / 2 + section.tw, 0)[0], screen(section.h / 2 - section.tw, 0)[0], C[1] + 20, 'd', section.h - 2 * section.tw);
     } else {
-      ctx.lineTo(cx + TW/2, cy - H/2 + TF);
-      ctx.lineTo(cx + TW/2, cy + H/2 - TF);
+      dimV(right + (compact ? 7 : 28), top, bottom, 'h', section.h);
+      dimH(left, right, bottom + (compact ? 7 : 28), 'b', section.b);
+      if (!compact && !['L', 'SHS'].includes(section.series)) {
+        const d = section.clearDepth;
+        dimV(left - 28, cy - d * scale / 2, cy + d * scale / 2, 'd', d);
+        const webX = section.series === 'UPN' ? -section.b / 2 + section.tw / 2 : 0;
+        dimH(screen(webX - section.tw / 2, 0)[0], screen(webX + section.tw / 2, 0)[0], cy + 30, 'tw', section.tw);
+        const flangeX = section.series === 'IPN' ? section.b / 4 : section.series === 'UPN' ? 0 : section.b / 2;
+        const flangeTop = screen(flangeX, section.h / 2);
+        const flangeInner = screen(flangeX, section.h / 2 - section.tf);
+        line(flangeTop, [right + 52, flangeTop[1]], this._light ? '#bcc8cf' : '#4b6172', [2, 3]);
+        line(flangeInner, [right + 52, flangeInner[1]], this._light ? '#bcc8cf' : '#4b6172', [2, 3]);
+        dimV(right + 52, flangeTop[1], flangeInner[1], 'tf', section.tf);
+      }
     }
-    ctx.lineTo(cx + B/2, cy + H/2 - TF);
-    ctx.lineTo(cx + B/2, cy + H/2);
-    ctx.lineTo(cx - B/2, cy + H/2);
-    ctx.lineTo(cx - B/2, cy + H/2 - TF);
-    if (R > 0) {
-      ctx.lineTo(cx - TW/2 - R, cy + H/2 - TF);
-      ctx.arcTo(cx - TW/2, cy + H/2 - TF, cx - TW/2, cy + H/2 - TF - R, R);
-      ctx.lineTo(cx - TW/2, cy - H/2 + TF + R);
-      ctx.arcTo(cx - TW/2, cy - H/2 + TF, cx - TW/2 - R, cy - H/2 + TF, R);
-    } else {
-      ctx.lineTo(cx - TW/2, cy + H/2 - TF);
-      ctx.lineTo(cx - TW/2, cy - H/2 + TF);
+    if (!compact) {
+      const label = ['L', 'SHS', 'CHS'].includes(section.series) ? 't' : 'r';
+      const value = label === 't' ? section.tw : section.r;
+      let target;
+      if (label === 'r') {
+        const path = element.sectionGeometry.shape;
+        const arc = path.curves.find(curve => curve.isEllipseCurve && Math.abs(curve.xRadius - section.r) < 1e-8 && curve.aY > 0 && curve.aX > -section.b / 2);
+        const point = arc?.getPoint(.5);
+        target = point ? screen(point.x, point.y) : screen(section.tw / 2, section.h / 2 - section.tf - section.r);
+      } else if (section.series === 'L') target = screen(-section.b / 2 + section.tw / 2, section.h / 4);
+      else if (section.series === 'CHS') target = screen(section.h / 2 - section.tw / 2, 0);
+      else target = screen(section.b / 2 - section.tw / 2, section.h / 4);
+      line(target, [right + 16, top - 24], p.legend);
+      text(`${label} = ${number(value)} mm`, right, top - 32, p.legend);
+      if (Math.abs(section.moments.Ixy) > 1e-6) {
+        const angle = section.moments.theta, radius = Math.min(section.b, section.h) * scale * .42;
+        for (const [name, alpha] of [['u', angle], ['v', angle + Math.PI / 2]]) {
+          const dx = Math.cos(alpha) * radius, dy = -Math.sin(alpha) * radius;
+          line([C[0] - dx, C[1] - dy], [C[0] + dx, C[1] + dy], '#86719a', [3, 4]);
+          text(name, C[0] + dx + 8, C[1] + dy, '#86719a');
+        }
+      }
+      text('Sección local · cotas en mm', w / 2, 20, p.legend);
     }
-    ctx.lineTo(cx - B/2, cy - H/2 + TF);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    this._drawAxes(cx, cy, H, B, p);
-    this._drawCDG(cx, cy, p);
-
-    // External dims
-    this._dimV(cx + B/2 + 22, cy - H/2, cy + H/2, `h=${hMM}`, p);
-    this._dimH(cx - B/2, cx + B/2, cy + H/2 + 22, `b=${bMM}`, p);
-
-    // Internal dims — tw centered on flange, tf outside left, r callout
-    this._dimH(cx - TW/2, cx + TW/2, cy - H/2 - 12, `tw=${twMM}`, p, true);
-    this._dimV(cx - B/2 - 22, cy - H/2, cy - H/2 + TF, `tf=${tfMM}`, p);
-    if (R > 0) {
-      ctx.fillStyle = p.dim;
-      ctx.font = '500 8.5px JetBrains Mono, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`r=${rMM}`, cx + TW/2 + R + 6, cy - H/2 + TF + R + 2);
-    }
-    this._drawLabel(`${el.designation}`, p);
-  }
-
-  _drawChannel(el) {
-    const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
-    const eng = el.engineeringData;
-    if (!eng) return;
-    const p = this._palette();
-
-    const hMM = eng.h, bMM = eng.b, twMM = eng.tw, tfMM = eng.tf, rMM = eng.r || 0;
-    const margin = { l:50, r:48, t:32, b:52 };
-    const scale = Math.min((w - margin.l - margin.r) / bMM, (h - margin.t - margin.b) / hMM);
-    const eyMM = eng.ey || (bMM * 0.3);
-    const cx = w / 2, cy = h / 2 - 2;
-    const H = hMM * scale, B = bMM * scale, TW = twMM * scale, TF = tfMM * scale, R = rMM * scale;
-
-    ctx.fillStyle = p.fill;
-    ctx.strokeStyle = p.stroke;
-    ctx.lineWidth = 1.5;
-
-    const leftX = cx - B/2, rightX = cx + B/2;
-    ctx.beginPath();
-    ctx.moveTo(leftX, cy - H/2);
-    ctx.lineTo(rightX, cy - H/2);
-    ctx.lineTo(rightX, cy - H/2 + TF);
-    if (R > 0) {
-      ctx.lineTo(leftX + TW + R, cy - H/2 + TF);
-      ctx.arcTo(leftX + TW, cy - H/2 + TF, leftX + TW, cy - H/2 + TF + R, R);
-      ctx.lineTo(leftX + TW, cy + H/2 - TF - R);
-      ctx.arcTo(leftX + TW, cy + H/2 - TF, leftX + TW + R, cy + H/2 - TF, R);
-    } else {
-      ctx.lineTo(leftX + TW, cy - H/2 + TF);
-      ctx.lineTo(leftX + TW, cy + H/2 - TF);
-    }
-    ctx.lineTo(rightX, cy + H/2 - TF);
-    ctx.lineTo(rightX, cy + H/2);
-    ctx.lineTo(leftX, cy + H/2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    const centroidX = leftX + (eyMM * scale);
-    this._drawAxes(centroidX, cy, H, B, p);
-    this._drawCDG(centroidX, cy, p);
-
-    this._dimV(cx + B/2 + 22, cy - H/2, cy + H/2, `h=${hMM}`, p);
-    this._dimH(cx - B/2, cx + B/2, cy + H/2 + 22, `b=${bMM}`, p);
-    this._dimV(cx - B/2 - 22, cy - H/2, cy - H/2 + TF, `tf=${tfMM}`, p);
-    this._drawLabel(`${el.designation}`, p);
-  }
-
-  _drawAngle(el) {
-    const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
-    const eng = el.engineeringData;
-    if (!eng) return;
-    const p = this._palette();
-
-    const aMM = eng.h, bMM = eng.b || eng.h, tMM = eng.tw;
-    const margin = { l:50, r:48, t:32, b:52 };
-    const scale = Math.min((w - margin.l - margin.r) / bMM, (h - margin.t - margin.b) / aMM);
-    const cx = w / 2, cy = h / 2 - 2;
-    const A = aMM * scale, B = bMM * scale, T = Math.max(tMM * scale, 2);
-
-    ctx.fillStyle = p.fill;
-    ctx.strokeStyle = p.stroke;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - B/2, cy + A/2);
-    ctx.lineTo(cx + B/2, cy + A/2);
-    ctx.lineTo(cx + B/2, cy + A/2 - T);
-    ctx.lineTo(cx - B/2 + T, cy + A/2 - T);
-    ctx.lineTo(cx - B/2 + T, cy - A/2);
-    ctx.lineTo(cx - B/2, cy - A/2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    this._drawAxes(cx, cy, A, B, p);
-    this._drawCDG(cx, cy, p);
-    this._dimV(cx + B/2 + 22, cy - A/2, cy + A/2, `a=${aMM}`, p);
-    this._dimH(cx - B/2, cx + B/2, cy + A/2 + 22, `b=${bMM}`, p);
-    this._dimV(cx - B/2 - 22, cy + A/2 - T, cy + A/2, `t=${tMM}`, p);
-    this._drawLabel(`${el.designation}`, p);
-  }
-
-  _drawCHS(el) {
-    const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
-    const eng = el.engineeringData;
-    if (!eng) return;
-    const p = this._palette();
-
-    const dMM = eng.h, tMM = eng.tw;
-    const margin = { l:50, r:48, t:32, b:52 };
-    const scale = Math.min((w - margin.l - margin.r) / dMM, (h - margin.t - margin.b) / dMM);
-    const cx = w / 2, cy = h / 2 - 2;
-    const R = dMM / 2 * scale;
-    const Ri = (dMM / 2 - tMM) * scale;
-
-    ctx.fillStyle = p.fill;
-    ctx.strokeStyle = p.stroke;
-    ctx.lineWidth = 1.5;
-
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.save();
-    ctx.beginPath(); ctx.arc(cx, cy, Ri, 0, Math.PI * 2);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fill();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(cx, cy, Ri, 0, Math.PI * 2); ctx.stroke();
-
-    this._drawAxes(cx, cy, R*2, R*2, p);
-    this._drawCDG(cx, cy, p);
-    this._dimH(cx - R, cx + R, cy + R + 22, `Ø=${dMM}`, p);
-    // Thickness callout on top
-    ctx.fillStyle = p.dim;
-    ctx.font = '500 8.5px JetBrains Mono, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`t=${tMM}`, cx + R + 6, cy - R + 8);
-    this._drawLabel(`${el.designation}`, p);
-  }
-
-  _drawSHS(el) {
-    const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
-    const eng = el.engineeringData;
-    if (!eng) return;
-    const p = this._palette();
-
-    const hMM = eng.h, bMM = eng.b, tMM = eng.tw;
-    const margin = { l:50, r:48, t:32, b:52 };
-    const scale = Math.min((w - margin.l - margin.r) / bMM, (h - margin.t - margin.b) / hMM);
-    const cx = w / 2, cy = h / 2 - 2;
-    const H = hMM * scale, B = bMM * scale, T = Math.max(tMM * scale, 2);
-
-    ctx.fillStyle = p.fill;
-    ctx.strokeStyle = p.stroke;
-    ctx.lineWidth = 1.5;
-
-    ctx.beginPath(); ctx.rect(cx - B/2, cy - H/2, B, H); ctx.fill(); ctx.stroke();
-    ctx.save();
-    ctx.beginPath(); ctx.rect(cx - B/2 + T, cy - H/2 + T, B - 2*T, H - 2*T);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeRect(cx - B/2 + T, cy - H/2 + T, B - 2*T, H - 2*T);
-
-    this._drawAxes(cx, cy, H, B, p);
-    this._drawCDG(cx, cy, p);
-    this._dimV(cx + B/2 + 22, cy - H/2, cy + H/2, `h=${hMM}`, p);
-    this._dimH(cx - B/2, cx + B/2, cy + H/2 + 22, `b=${bMM}`, p);
-    this._dimV(cx - B/2 - 22, cy - H/2, cy - H/2 + T, `t=${tMM}`, p);
-    this._drawLabel(`${el.designation}`, p);
   }
 
   _drawPlate(el) {
     const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.width, h = this.height;
     const p = this._palette();
     const wMM = (el.params.width || 0.3) * 1000;
     const hMM = (el.params.height || 0.3) * 1000;
@@ -344,7 +222,7 @@ export class SectionDrawer {
 
   _drawFastener(el) {
     const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.width, h = this.height;
     const p = this._palette();
     const cx = w / 2, cy = h / 2 - 10;
 
@@ -395,7 +273,7 @@ export class SectionDrawer {
 
   _drawWeld(el) {
     const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.width, h = this.height;
     const p = this._palette();
     const cx = w / 2, cy = h / 2;
 
@@ -510,7 +388,7 @@ export class SectionDrawer {
 
   _drawLabel(text, p) {
     const ctx = this.ctx;
-    const w = this.canvas.width;
+    const w = this.width;
     ctx.fillStyle = p.stroke;
     ctx.font = '700 10px JetBrains Mono, monospace';
     ctx.textAlign = 'center';
@@ -520,7 +398,7 @@ export class SectionDrawer {
   _drawLegend(el) {
     if (!el?.engineeringData) return;
     const ctx = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.width, h = this.height;
     const p = this._palette();
     const eng = el.engineeringData;
 

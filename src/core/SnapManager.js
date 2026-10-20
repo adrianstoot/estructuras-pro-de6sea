@@ -6,7 +6,11 @@ const SNAP_COLORS = {
   edge: '#ffd166',
   face: '#ff6b55',
   grid: '#4f8cff',
+  centroid: '#22668b',
+  axis: '#a45020',
 };
+const closer = (candidate, current) => candidate && (!current || candidate.distancePx < current.distancePx - 1e-5
+  || (Math.abs(candidate.distancePx - current.distancePx) <= 1e-5 && candidate.depth < current.depth));
 
 /**
  * SnapManager - Screen-space CAD snapping with a fixed 10 px cursor.
@@ -24,6 +28,7 @@ export class SnapManager {
     this.snapToMidpoint = true;
     this.snapToFace = true;
     this.snapToGrid = true;
+    this.snapToAxes = true;
     this.gridSnap = 0.001; // 1 mm in the metre-based scene coordinate system.
     this.snapRadiusPx = 9;
     this.markerSizePx = 10;
@@ -86,9 +91,6 @@ export class SnapManager {
     if (!this.enabled) {
       this._referencePoint = null;
       this._clearSnap(false);
-      if (typeof document !== 'undefined') {
-        document.getElementById('snap-indicator')?.classList.add('hidden');
-      }
     }
     this._emitSnapChange(true);
   }
@@ -114,17 +116,21 @@ export class SnapManager {
     this._pointerPx.set(event.clientX - rect.left, event.clientY - rect.top);
     this.sceneManager.camera.updateMatrixWorld(true);
     this.sceneManager.scene.updateMatrixWorld(true);
-    this._raycaster.setFromCamera(this._mouse, this.sceneManager.camera);
+    this.sceneManager.setCameraRay(this._raycaster, this._mouse);
 
     const featureSnaps = this._findFeatureSnaps();
+    const inertiaSnaps = this.snapToAxes ? this._findInertiaSnaps() : {};
+    if (inertiaSnaps.centroid && (!featureSnaps.vertex || inertiaSnaps.centroid.distancePx < featureSnaps.vertex.distancePx)) return this._commitSnap(inertiaSnaps.centroid);
     if (this.snapToVertex && featureSnaps.vertex) return this._commitSnap(featureSnaps.vertex);
     if (this.snapToEdge && this.snapToMidpoint && featureSnaps.midpoint) {
       return this._commitSnap(featureSnaps.midpoint);
     }
+    if (inertiaSnaps.axis && (!featureSnaps.edge || inertiaSnaps.axis.distancePx + 1 < featureSnaps.edge.distancePx)) return this._commitSnap(inertiaSnaps.axis);
     if (this.snapToEdge && featureSnaps.edge) return this._commitSnap(featureSnaps.edge);
 
     if (this.snapToFace) {
-      const hits = this._raycaster.intersectObjects(this.sceneManager.getSelectableObjects(), true);
+      const rawHits = this._raycaster.intersectObjects(this.sceneManager.getSelectableObjects(), true);
+      const hits = this.sceneManager.visibleSectionHits?.(rawHits) || rawHits;
       const hit = hits.find((item) => this._isWorldVisible(item.object));
       if (hit) {
         const bimObject = this._findBIMObjectFromMesh(hit.object);
@@ -167,6 +173,17 @@ export class SnapManager {
     return null;
   }
 
+  preparePointer(event) {
+    const rect=this.sceneManager.renderer.domElement.getBoundingClientRect();
+    this._rect=rect;
+    this._mouse.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
+    this._pointerPx.set(event.clientX-rect.left,event.clientY-rect.top);
+    this.sceneManager.scene.updateMatrixWorld(true);
+    this.sceneManager.camera.updateMatrixWorld(true);
+    this.sceneManager.setCameraRay(this._raycaster,this._mouse);
+    this._clearSnap();
+  }
+
   _findFeatureSnaps() {
     const best = { vertex: null, midpoint: null, edge: null };
     const selectables = this.sceneManager.getSelectableObjects();
@@ -181,7 +198,7 @@ export class SnapManager {
         for (const localPoint of features.vertices) {
           const worldPoint = localPoint.clone().applyMatrix4(mesh.matrixWorld);
           const candidate = this._pointCandidate(worldPoint, 'vertex', 'endpoint', bimObject);
-          if (candidate && (!best.vertex || candidate.distancePx < best.vertex.distancePx)) {
+          if (closer(candidate, best.vertex)) {
             best.vertex = candidate;
           }
         }
@@ -195,15 +212,32 @@ export class SnapManager {
         if (this.snapToMidpoint) {
           const midpoint = new THREE.Vector3().addVectors(worldA, worldB).multiplyScalar(0.5);
           const candidate = this._pointCandidate(midpoint, 'midpoint', 'midpoint', bimObject);
-          if (candidate && (!best.midpoint || candidate.distancePx < best.midpoint.distancePx)) {
+          if (closer(candidate, best.midpoint)) {
             best.midpoint = candidate;
           }
         }
 
         const candidate = this._edgeCandidate(worldA, worldB, bimObject);
-        if (candidate && (!best.edge || candidate.distancePx < best.edge.distancePx)) {
+        if (closer(candidate, best.edge)) {
           best.edge = candidate;
         }
+      }
+    }
+    return best;
+  }
+
+  _findInertiaSnaps() {
+    const best = { centroid: null, axis: null };
+    for (const object of this.sceneManager.objects) {
+      if (!object.getInertiaReferences || !this._isWorldVisible(object.mesh)) continue;
+      const refs = object.getInertiaReferences();
+      for (const ref of refs.points) {
+        const candidate = this._pointCandidate(ref.point, 'centroid', ref.feature, object);
+        if (closer(candidate, best.centroid)) best.centroid = candidate;
+      }
+      for (const ref of refs.segments) {
+        const candidate = this._edgeCandidate(ref.a, ref.b, object);
+        if (closer(candidate, best.axis)) best.axis = { ...candidate, type: 'axis', feature: `inertia-${ref.axis}-${ref.at}` };
       }
     }
     return best;
@@ -214,7 +248,7 @@ export class SnapManager {
     const cached = this._featureCache.get(geometry);
     if (cached) return cached;
 
-    const edgeGeometry = new THREE.EdgesGeometry(geometry, 20);
+    const edgeGeometry = new THREE.EdgesGeometry(geometry, 5);
     const positions = edgeGeometry.attributes.position;
     const edges = [];
     const vertexMap = new Map();
@@ -240,7 +274,18 @@ export class SnapManager {
     return result;
   }
 
-  _pointCandidate(worldPoint, type, feature, bimObject) {
+  _isPointExposed(point, contactOwners = []) {
+    // Visibility from the candidate's own screen ray, not the displaced cursor ray.
+    const projected = point.clone().project(this.sceneManager.camera);
+    const ray = new THREE.Raycaster(); this.sceneManager.setCameraRay(ray, new THREE.Vector2(projected.x, projected.y));
+    const hits = ray.intersectObjects(this.sceneManager.getSelectableObjects(), true);
+    const visible = this.sceneManager.visibleSectionHits?.(hits) || hits;
+    const hit = visible.find(item => this._isWorldVisible(item.object) && !contactOwners.includes(this._findBIMObjectFromMesh(item.object)));
+    return !hit || ray.ray.origin.distanceTo(point) <= hit.distance + .00005;
+  }
+
+  _pointCandidate(worldPoint, type, feature, bimObject, contactOwners = []) {
+    if (this.sceneManager.sectionViews && !this.sceneManager.sectionViews.containsPoint(worldPoint)) return null;
     const screen = this._projectToScreen(worldPoint);
     if (!screen) return null;
     const distancePx = Math.hypot(
@@ -248,10 +293,23 @@ export class SnapManager {
       screen.y - this._pointerPx.y,
     );
     if (distancePx > this.snapRadiusPx) return null;
-    return { point: worldPoint.clone(), type, feature, bimObject, normal: null, distancePx };
+    if (!['centroid','axis'].includes(type) && !this._isPointExposed(worldPoint, contactOwners)) return null;
+    return { point: worldPoint.clone(), type, feature, bimObject, normal: null, distancePx, depth: screen.z };
   }
 
-  _edgeCandidate(worldA, worldB, bimObject) {
+  _edgeCandidate(worldA, worldB, bimObject, contactOwners = []) {
+    const section = this.sceneManager.sectionViews;
+    if (section?.active) {
+      worldA = worldA.clone(); worldB = worldB.clone();
+      for (const plane of section.planes) {
+        const a = plane.distanceToPoint(worldA), b = plane.distanceToPoint(worldB);
+        if (a < -1e-7 && b < -1e-7) return null;
+        if ((a < 0) !== (b < 0)) {
+          const intersection = worldA.clone().lerp(worldB, a / (a - b));
+          if (a < 0) worldA.copy(intersection); else worldB.copy(intersection);
+        }
+      }
+    }
     const screenA = this._projectToScreen(worldA);
     const screenB = this._projectToScreen(worldB);
     if (!screenA || !screenB) return null;
@@ -272,7 +330,10 @@ export class SnapManager {
 
     // Reproject the interpolated world point once. Perspective projection is
     // not linear, so this second check prevents distant false positives.
-    const point = worldA.clone().lerp(worldB, t);
+    const denominator = (1 - t) * screenB.w + t * screenA.w;
+    const worldT = denominator ? t * screenA.w / denominator : t;
+    const point = worldA.clone().lerp(worldB, worldT);
+    if (!this._isPointExposed(point, contactOwners)) return null;
     const projected = this._projectToScreen(point);
     if (!projected) return null;
     const verifiedDistance = Math.hypot(
@@ -287,6 +348,7 @@ export class SnapManager {
       bimObject,
       normal: null,
       distancePx: verifiedDistance,
+      depth: projected.z,
     };
   }
 
@@ -300,6 +362,7 @@ export class SnapManager {
       x: (projected.x + 1) * 0.5 * this._rect.width,
       y: (1 - projected.y) * 0.5 * this._rect.height,
       z: projected.z,
+      w: this.sceneManager.camera.isPerspectiveCamera ? -worldPoint.clone().applyMatrix4(this.sceneManager.camera.matrixWorldInverse).z : 1,
     };
   }
 

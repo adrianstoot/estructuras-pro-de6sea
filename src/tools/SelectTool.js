@@ -18,9 +18,10 @@ export class SelectTool {
       y: -((event.clientY - rect.top) / rect.height) * 2 + 1,
     };
 
-    this.sceneManager.raycaster.setFromCamera(mouse, this.sceneManager.camera);
+    this.sceneManager.setCameraRay(this.sceneManager.raycaster, mouse);
     const selectables = this.sceneManager.getSelectableObjects();
-    const hits = this.sceneManager.raycaster.intersectObjects(selectables, true);
+    const rawHits = this.sceneManager.raycaster.intersectObjects(selectables, true);
+    const hits = this.sceneManager.visibleSectionHits?.(rawHits) || rawHits;
 
     let clickedObj = null;
     if (hits.length > 0) {
@@ -31,28 +32,36 @@ export class SelectTool {
       }
     }
 
-    const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+    this.selectObject(clickedObj, event);
+  }
 
-    if (!additive) {
-      this.selectedSet.forEach(o => o.setSelected && o.setSelected(false));
-      this.selectedSet.clear();
+  selectObject(object, event = {}) {
+    this.sceneManager.clearHover?.();
+    const ctrl = event.ctrlKey || event.metaKey, additive = ctrl || event.shiftKey;
+    const group = object?.params?.assemblyId;
+    const targets = object ? (ctrl && group
+      ? this.sceneManager.objects.filter(item => item.params?.assemblyId === group && item.mesh?.visible !== false)
+      : [object]) : [];
+    if (!additive) return this.selectObjects(targets, object);
+    const remove = targets.length && targets.every(item=>this.selectedSet.has(item));
+    for (const item of targets) {
+      if (remove) { this.selectedSet.delete(item); item.setSelected(false); }
+      else { this.selectedSet.add(item); item.setSelected(true); }
     }
+    this.selected = object && this.selectedSet.has(object) ? object : [...this.selectedSet].at(-1) || null;
+    this._notify();
+  }
 
-    if (clickedObj) {
-      if (this.selectedSet.has(clickedObj) && additive) {
-        this.selectedSet.delete(clickedObj);
-        clickedObj.setSelected(false);
-        this.selected = this.selectedSet.size ? Array.from(this.selectedSet).pop() : null;
-      } else {
-        clickedObj.setSelected(true);
-        this.selectedSet.add(clickedObj);
-        this.selected = clickedObj;
-      }
-    } else if (!additive) {
-      this.selected = null;
-      this.sceneManager.detachGizmo();
-    }
+  selectObjects(objects, primary = objects.at(-1)) {
+    this.sceneManager.clearHover?.();
+    this.selectedSet.forEach(item=>item.setSelected(false)); this.selectedSet.clear();
+    for (const item of objects) { item.setSelected(true); this.selectedSet.add(item); }
+    this.selected = primary && this.selectedSet.has(primary) ? primary : [...this.selectedSet].at(-1) || null;
+    this._notify();
+  }
 
-    if (this.onSelect) this.onSelect(this.selected);
+  _notify() {
+    this.sceneManager.attachSelection([...this.selectedSet]);
+    this.onSelect?.(this.selected, this.selectedSet);
   }
 }

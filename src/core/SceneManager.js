@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { ProfileAxes } from './ProfileAxes.js';
+import { SelectionTransform } from './SelectionTransform.js';
+import { applyContinuousSteel } from './SteelSurface.js';
+
+/** True cavalier projection: front plane undistorted, depth at 45° and 1:1. */
+class CavalierCamera extends THREE.OrthographicCamera {
+  updateProjectionMatrix() {
+    super.updateProjectionMatrix();
+    const k = Math.SQRT1_2;
+    const depth = this.shearDepth ?? 12;
+    const shear = new THREE.Matrix4().set(1,0,-k,-k*depth, 0,1,-k,-k*depth, 0,0,1,0, 0,0,0,1);
+    this.projectionMatrix.multiply(shear);
+    this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
+  }
+}
 
 /**
  * SceneManager v4.0 — Rewritten for Three.js r183+
@@ -20,6 +35,10 @@ export class SceneManager {
     this._isDragging = false;
     this._justFinishedDragging = false;
     this._transformStartPosition = null;
+    this._resetFrameStats = () => { this.fps = null; this._fpsFrames = 0; this._fpsT0 = performance.now(); };
+    window.addEventListener('focus', this._resetFrameStats);
+    window.addEventListener('blur', this._resetFrameStats);
+    document.addEventListener('visibilitychange', this._resetFrameStats);
 
     // ── Renderer ─────────────────────────────────────────────
     this.renderer = new THREE.WebGLRenderer({
@@ -39,6 +58,8 @@ export class SceneManager {
 
     // ── Scene ────────────────────────────────────────────────
     this.scene = new THREE.Scene();
+    this.selectionTransform = new SelectionTransform(this.scene);
+    this.profileAxes = new ProfileAxes(this);
     this.scene.background = new THREE.Color(0xcbd5dc);
 
     // ── Cameras ───────────────────────────────────────────────
@@ -56,6 +77,7 @@ export class SceneManager {
     this.orthoCamera.position.set(0, 10, 0);
     this.orthoCamera.lookAt(0, 0, 0);
 
+    this.cavalierCamera = new CavalierCamera(this.orthoCamera.left, this.orthoCamera.right, this.orthoCamera.top, this.orthoCamera.bottom, -50, 2000);
     this.camera = this.perspCamera; // Active camera
     this._cameraMode = 'perspective';
     this._baseFrustumSize = frustumSize;
@@ -65,7 +87,6 @@ export class SceneManager {
 
     // ── Environment (for PBR reflections) ────────────────────
     this._setupEnvironment();
-    this._loadSteelTexture();
 
     // ── Orbit Controls ───────────────────────────────────────
     this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -83,6 +104,9 @@ export class SceneManager {
     // In r183+, TransformControls extends Controls (NOT Object3D).
     // getHelper() returns this._root which IS an Object3D → add that to scene.
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
+    const gizmoRay = this.transformControls.getRaycaster();
+    const nativeRay = THREE.Raycaster.prototype.setFromCamera;
+    gizmoRay.setFromCamera = (mouse, camera) => this._setCameraRay(gizmoRay, mouse, camera, nativeRay);
     this.transformControls.setSize(0.55);
     this.transformControls.setTranslationSnap(0.001); // 1 mm; scene coordinates are metres.
     this.scene.add(this.transformControls.getHelper());
@@ -101,6 +125,7 @@ export class SceneManager {
     container.appendChild(this._transformReadout);
 
     this.transformControls.addEventListener('mouseDown', () => {
+      if (this.transformControls.object === this.selectionTransform.pivot) this.selectionTransform.begin();
       this.orbitControls.enabled = false;
       this._isDragging = true;
       const object = this.transformControls.object;
@@ -118,7 +143,10 @@ export class SceneManager {
       setTimeout(() => { this._justFinishedDragging = false; }, 150);
       document.dispatchEvent(new Event('gizmo-drag-end'));
     });
-    this.transformControls.addEventListener('objectChange', () => this._renderTransformReadout());
+    this.transformControls.addEventListener('objectChange', () => {
+      if (this.transformControls.object === this.selectionTransform.pivot) this.selectionTransform.apply();
+      this._renderTransformReadout();
+    });
 
     // Keep the technical grid readable and let close-ups resolve down to 1 mm.
     this.orbitControls.addEventListener('change', () => {
@@ -213,11 +241,11 @@ export class SceneManager {
   }
 
   _loadSteelTexture() {
-    const textureUrl = `${import.meta.env.BASE_URL || '/'}textures/steel-rolled-pro.jpg`;
+    const textureUrl = `${import.meta.env.BASE_URL || '/'}textures/steel-scratched-realistic.jpg`;
     new THREE.TextureLoader().load(textureUrl, (texture) => {
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(3, 3);
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.repeat.set(1, 1);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
       this.steelTexture = texture;
@@ -238,32 +266,57 @@ export class SceneManager {
   _applyVisualModeToObject(obj) {
     if (!obj.mesh) return;
     const mode = this._visualMode;
+    const concrete = obj.params?.materialKind === 'concrete';
+    const steel = ['profile','fastener','weld'].includes(obj.type) || (obj.type==='plate' && obj.params?.subtype!=='neoprene') || (obj.type==='detail-part' && !concrete);
+    obj.mesh.updateWorldMatrix(true,true);
+    const inverseRoot=obj.mesh.matrixWorld.clone().invert();
     obj.mesh.traverse(child => {
       if (!child.isMesh || !child.material) return;
+      // Weld keeps its own material and live heat references in every display mode.
+      if (obj.type === 'weld') {
+        applyContinuousSteel(child.material, child.geometry, false);
+        child.material.color.set(obj.color || '#52606a');
+        child.material.roughness = .82; child.material.metalness = .12;
+        child.material.envMapIntensity = .08; child.material.toneMapped = false;
+        child.material.wireframe = mode === 'wire';
+        child.material.transparent = mode === 'xray';
+        child.material.opacity = mode === 'xray' ? .35 : 1;
+        child.material.depthWrite = mode !== 'xray';
+        child.material.needsUpdate = true;
+        return;
+      }
+      if(child.material.userData.steelGeometry!==child.geometry.uuid){
+        child.material=child.material.clone();child.material.userData.steelGeometry=child.geometry.uuid;
+      }
       const mat = child.material;
+      mat.map = null;
+      mat.bumpMap = null;
+      mat.roughnessMap = null;
       switch (mode) {
         case 'clay':
           mat.map = null;
           mat.bumpMap = null;
           mat.roughnessMap = null;
           mat.wireframe = false;
-          mat.transparent = false; mat.opacity = 1;
-          mat.roughness = 0.82; mat.metalness = 0.15;
-          mat.color.set(obj._isSelected ? 0x4a5580 : 0x48505e);
-          mat.envMapIntensity = 0.2;
+          mat.transparent = false; mat.opacity = 1; mat.depthWrite = true;
+          mat.side = obj.type === 'detail-part' ? THREE.DoubleSide : THREE.FrontSide;
+          mat.roughness = concrete ? 0.94 : 0.62; mat.metalness = concrete ? 0 : 0.16;
+          // Technical Clay keeps the selected profile color; the old fixed
+          // gray here silently hid every color chosen in the inspector.
+          mat.color.set(obj.color || '#9aabb8');
+          mat.envMapIntensity = 0.32;
           break;
         case 'pbr':
           mat.wireframe = false;
-          mat.transparent = false; mat.opacity = 1;
-          mat.roughness = 0.42; mat.metalness = 0.78;
-          mat.color.set(new THREE.Color(obj.color));
-          mat.envMapIntensity = 1.0;
-          mat.map = this.steelTexture && (obj.type === 'profile' || (obj.type === 'plate' && obj.params?.subtype !== 'neoprene'))
-            ? this.steelTexture
-            : null;
-          mat.bumpMap = mat.map;
-          mat.bumpScale = mat.map ? 0.012 : 0;
-          mat.roughnessMap = mat.map;
+          mat.transparent = false; mat.opacity = 1; mat.depthWrite = true;
+          mat.side = obj.type === 'detail-part' ? THREE.DoubleSide : THREE.FrontSide;
+          mat.roughness = 1; mat.metalness = 0;
+          mat.map = null;
+          // Keep volumetric iron grain neutral in realistic mode. The
+          // custom element color remains available in clay and x-ray modes.
+          mat.color.set(steel ? 0xffffff : new THREE.Color(obj.color));
+          mat.envMapIntensity = 0;
+          mat.bumpScale = 0;
           break;
         case 'wire':
           mat.wireframe = true;
@@ -279,6 +332,9 @@ export class SceneManager {
           mat.depthWrite = false;
           break;
       }
+      if(obj.type === 'weld' && mode === 'pbr') { mat.roughness=1; mat.metalness=0; }
+      mat.toneMapped = !(mode === 'pbr' && steel);
+      applyContinuousSteel(mat, child.geometry, mode === 'pbr' && steel,new THREE.Matrix4().multiplyMatrices(inverseRoot,child.matrixWorld));
       mat.needsUpdate = true;
     });
   }
@@ -329,28 +385,41 @@ export class SceneManager {
   addObject(obj) {
     this.scene.add(obj.mesh);
     this.objects.push(obj);
+    obj._sceneManager = this;
     this._applyVisualModeToObject(obj);
   }
 
   removeObject(obj) {
     // Always detach BEFORE removing from scene to prevent TransformControls error
-    if (this.transformControls.object === obj.mesh) {
-      this.transformControls.detach();
+    if (this.transformControls.object === obj.mesh || this.selectionTransform.members.includes(obj)) {
+      this.detachGizmo();
     }
     this.scene.remove(obj.mesh);
+    obj._sceneManager = null;
     if (this._hoveredObj === obj) this._hoveredObj = null;
     const idx = this.objects.indexOf(obj);
     if (idx !== -1) this.objects.splice(idx, 1);
   }
 
+  setCameraRay(raycaster, mouse) { return this._setCameraRay(raycaster, mouse, this.camera); }
+  _setCameraRay(raycaster, mouse, camera, native = THREE.Raycaster.prototype.setFromCamera) {
+    if (camera instanceof CavalierCamera) {
+      camera.updateMatrixWorld(true);
+      const from = new THREE.Vector3(mouse.x,mouse.y,-1).unproject(camera);
+      const to = new THREE.Vector3(mouse.x,mouse.y,1).unproject(camera);
+      raycaster.ray.set(from,to.sub(from).normalize()); raycaster.camera=camera;
+    } else native.call(raycaster,mouse,camera);
+    return raycaster;
+  }
+
   getSelectableObjects() {
     const meshes = [];
     this.objects.forEach(o => {
-      if (o.mesh) {
+      if (o.mesh && o.mesh.visible !== false) {
         o.mesh.traverse(child => { if (child.isMesh) meshes.push(child); });
       }
     });
-    return meshes;
+    return meshes.concat(this.sectionViews?.selectableCaps() || []);
   }
 
   getBIMObjectAtMouse(event) {
@@ -359,8 +428,8 @@ export class SceneManager {
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, this.camera);
-    const hits = this.raycaster.intersectObjects(this.getSelectableObjects(), true);
+    this.setCameraRay(this.raycaster, mouse);
+    const hits = this.visibleSectionHits(this.raycaster.intersectObjects(this.getSelectableObjects(), true));
     if (!hits.length) return null;
     let target = hits[0].object;
     while (target && !target.userData?.bimId) target = target.parent;
@@ -375,8 +444,8 @@ export class SceneManager {
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(this.mouse, this.camera);
-    const hit = this.raycaster.intersectObjects(this.getSelectableObjects(), true)[0];
+    this.setCameraRay(this.raycaster, this.mouse);
+    const hit = this.visibleSectionHits(this.raycaster.intersectObjects(this.getSelectableObjects(), true))[0];
     if (!hit) return null;
     let owner = hit.object;
     while (owner && !owner.userData?.bimId) owner = owner.parent;
@@ -393,18 +462,31 @@ export class SceneManager {
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(this.mouse, this.camera);
+    this.setCameraRay(this.raycaster, this.mouse);
     const normal = this.camera.getWorldDirection(new THREE.Vector3());
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, planePoint);
     return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
   }
 
   // ─── GIZMO ───────────────────────────────────────────────────
+  visibleSectionHits(hits) { return this.sectionViews?.filterHits(hits) || hits; }
   attachGizmo(mesh) {
+    this.selectionTransform.clear();
     if (mesh) this.transformControls.attach(mesh);
+  }
+  attachSelection(objects = []) {
+    this.transformControls.detach(); this.selectionTransform.clear();
+    if (objects.length > 1) {
+      const pivot = this.selectionTransform.setMembers(objects);
+      if (pivot) this.transformControls.attach(pivot);
+    } else if (objects[0]?.type !== 'weld' && objects[0]?.mesh) this.transformControls.attach(objects[0].mesh);
+    if (this.sectionViews?.active && this.sectionViews.editing) {
+      this.transformControls.enabled = false;this.transformControls.getHelper().visible = false;
+    }
   }
   detachGizmo() {
     this.transformControls.detach();
+    this.selectionTransform.clear();
   }
   setGizmoMode(mode) {
     this.transformControls.setMode(mode);
@@ -418,6 +500,7 @@ export class SceneManager {
     const d = 12;
     const positions = {
       iso:        [6, 4.5, 7.5],
+      cavalier:   [0, 0, d],
       top:        [0, d, 0],
       bottom:     [0, -d, 0],
       front:      [0, 0, d],
@@ -447,9 +530,12 @@ export class SceneManager {
   }
 
   setCameraView(view) {
+    if (this._focusAnimFrame) { cancelAnimationFrame(this._focusAnimFrame); this._focusAnimFrame = null; }
+    if (this._cameraAnim) { cancelAnimationFrame(this._cameraAnim); this._cameraAnim = null; }
+    if (this.sectionViews?.active && !this.sectionViews.changingCamera) this.sectionViews.close();
     const pos = this._cameraViewPreset(view);
     const target = new THREE.Vector3(0, 0, 0);
-    const isOrthoView = ['top','bottom','front','back','left','right'].includes(view);
+    const isOrthoView = ['top','bottom','front','back','left','right','cavalier'].includes(view);
 
     if (!isOrthoView) {
       this._cameraMode = 'perspective';
@@ -457,7 +543,7 @@ export class SceneManager {
       this.orbitControls.enableRotate = true;
     } else {
       this._cameraMode = 'ortho';
-      this.camera = this.orthoCamera;
+      this.camera = view === 'cavalier' ? this.cavalierCamera : this.orthoCamera;
       this.orbitControls.enableRotate = false;
       this.camera.zoom = 1;
       this.camera.updateProjectionMatrix();
@@ -477,15 +563,18 @@ export class SceneManager {
 
     this.transformControls.camera = this.camera;
     this._updateZoomLabel();
+    const context=document.querySelector('.header-view-context');
+    if(context) context.textContent=view === 'cavalier' ? '· CABALLERA 45° · 1:1' : `· VISTA: ${{iso:'3D GENERAL',top:'PLANTA',front:'ALZADO NORTE',back:'ALZADO SUR',left:'ALZADO OESTE',right:'ALZADO ESTE'}[view] || view.toUpperCase()}`;
     this._notifyCameraViewChanged();
   }
 
   /** Smooth animated transition between camera views. */
   animateCameraTo(view, duration = 450) {
+    if (this.sectionViews?.active && !this.sectionViews.changingCamera) this.sectionViews.close();
     if (this._cameraAnim) cancelAnimationFrame(this._cameraAnim);
     const endPos = new THREE.Vector3(...this._cameraViewPreset(view));
     const endTarget = new THREE.Vector3(0, 0, 0);
-    const isOrthoView = ['top','bottom','front','back','left','right'].includes(view);
+    const isOrthoView = ['top','bottom','front','back','left','right','cavalier'].includes(view);
 
     // If switching camera mode, swap first then animate on the destination camera
     const wasPersp = this._cameraMode === 'perspective';
@@ -559,6 +648,7 @@ export class SceneManager {
         mask & 2 ? box.max.y : box.min.y,
         mask & 4 ? box.max.z : box.min.z,
       ).applyMatrix4(this.camera.matrixWorldInverse);
+      if (this.camera instanceof CavalierCamera) { world.x -= Math.SQRT1_2 * world.z; world.y -= Math.SQRT1_2 * world.z; }
       min.min(world); max.max(world);
     }
     return { width: max.x - min.x, height: max.y - min.y };
@@ -573,26 +663,41 @@ export class SceneManager {
   }
 
   fitAll(padding = 1.4) {
+    this.cancelCameraMotion();
     if (!this.objects.length) return;
     const box = new THREE.Box3();
-    this.objects.forEach(o => { if (o.mesh) box.expandByObject(o.mesh); });
+    this.objects.forEach(o => { if (o.mesh?.visible !== false && o.mesh) box.expandByObject(o.mesh); });
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3()).length();
+    const dir = this.camera.position.clone().sub(this.orbitControls.target).normalize();
+    if (dir.lengthSq() < 1e-6) dir.set(1, 0.7, 1).normalize();
     this.orbitControls.target.copy(center);
     if (this._cameraMode === 'perspective') {
-      const dir = new THREE.Vector3().subVectors(this.camera.position, this.orbitControls.target).normalize();
-      if (dir.lengthSq() < 1e-6) dir.set(1, 0.7, 1).normalize();
-      this.camera.position.copy(center).add(dir.multiplyScalar(size * padding));
+      const halfVertical = THREE.MathUtils.degToRad(this.camera.fov / 2);
+      const halfHorizontal = Math.atan(Math.tan(halfVertical) * this.camera.aspect);
+      const distance = size / 2 / Math.sin(Math.min(halfVertical, halfHorizontal)) * padding;
+      this.camera.zoom = 1;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(center).addScaledVector(dir, Math.max(this.orbitControls.minDistance, distance));
     } else {
-      const direction = this.camera.position.clone().sub(this.orbitControls.target).normalize();
+      const direction = this.camera.getWorldDirection(new THREE.Vector3()).negate();
       if (!direction.lengthSq()) direction.set(1, 1, 1).normalize();
       this.camera.position.copy(center).addScaledVector(direction, 10);
+      if (this.camera instanceof CavalierCamera) this.camera.shearDepth=10;
       this.camera.zoom = this._orthographicZoomToBounds(box, padding);
       this.camera.updateProjectionMatrix();
       this._updateZoomLabel();
     }
     this.orbitControls.update();
+    this._updateZoomLabel();
+  }
+
+  cancelCameraMotion() {
+    for (const key of ['_cameraAnim', '_focusAnimFrame']) {
+      if (this[key] != null) cancelAnimationFrame(this[key]);
+      this[key] = null;
+    }
   }
 
   /** Return current camera orientation as quaternion (used by NavigationCube). */
@@ -810,6 +915,8 @@ export class SceneManager {
     this.orthoCamera.bottom = this._baseFrustumSize / -2;
     this.orthoCamera.updateProjectionMatrix();
 
+    Object.assign(this.cavalierCamera, {left:this.orthoCamera.left, right:this.orthoCamera.right, top:this.orthoCamera.top, bottom:this.orthoCamera.bottom});
+    this.cavalierCamera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   }
 
@@ -817,8 +924,17 @@ export class SceneManager {
   _animate() {
     requestAnimationFrame(this._animate);
     this.orbitControls.update();
+    if (this.camera instanceof CavalierCamera) {
+      this.camera.shearDepth=this.camera.position.distanceTo(this.orbitControls.target);
+      this.camera.updateProjectionMatrix();
+    }
     this._updateGizmoSize();
+    this.profileAxes.update();
     this.renderer.render(this.scene, this.camera);
+    if (document.hidden || !document.hasFocus()) {
+      this._resetFrameStats();
+      return;
+    }
     this._fpsFrames = (this._fpsFrames || 0) + 1;
     const now = performance.now();
     if (!this._fpsT0) this._fpsT0 = now;

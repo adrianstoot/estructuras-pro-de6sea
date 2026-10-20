@@ -1,0 +1,62 @@
+export const DETAIL_CATEGORIES = [
+  {id:'bases',label:'Bases y anclajes',icon:'building-columns',reference:'Anejo 26 · §6.2.8 · CTE DB-SE-A §8'},
+  {id:'supports',label:'Apoyos y articulaciones',icon:'arrows-left-right',reference:'Anejo 26 · §5.2 y §6 · CTE DB-SE-A §8.3'},
+  {id:'beam-column',label:'Encuentros viga–pilar',icon:'diagram-project',reference:'Anejo 26 · §6 · CTE DB-SE-A §8.8'},
+  {id:'splices',label:'Empalmes de pilares',icon:'grip-lines',reference:'Anejo 26 · §6.2.7 · CTE DB-SE-A §8.8.2'},
+  {id:'bracing',label:'Nudos de arriostramiento',icon:'draw-polygon',reference:'Anejo 26 · §3, §4 y §6 · CTE DB-SE-A §8.5 y §8.6'},
+  {id:'floors',label:'Apoyos de forjados',icon:'layer-group',reference:'Código Estructural · uniones acero–hormigón · CTE DB-SE-A §8'},
+  {id:'trusses',label:'Cubiertas y cerchas',icon:'house',reference:'Anejo 26 · §3, §4 y §6 · CTE DB-SE-A §8'},
+];
+
+const definitions = [
+  ['p1-1','bracing','Viga–pilar con diagonal inferior','Cartelas y pareja de diagonales junto al encuentro viga–pilar.'],
+  ['p1-2','trusses','Coronación de pilar con correas','Apoyo de cubierta con correas y diagonal inferior.'],
+  ['p1-6','bracing','Viga–pilar con diagonales opuestas','Cartelas superiores e inferiores y perfiles de arriostramiento.'],
+  ['p1-7','bracing','Viga VOID con arriostramiento','Encuentro de viga alveolar, viga maciza, pilar y diagonales.'],
+  ['p1-8','beam-column','Viga VOID continua sobre pilar','Alma aligerada con tramo macizo y rigidizado sobre el apoyo.'],
+  ['p1-9','beam-column','Viga VOID con alma rigidizada','Viga alveolar continua con tramo macizo y rigidizadores junto al apoyo.'],
+  ['p1-10','supports','Viga VOID sobre soporte de hormigón','Apoyo de viga alveolar y diagonal en un soporte de hormigón.'],
+  ['p1-11','bracing','Viga–pilar con diagonal superior','Encuentro lateral con cartela y perfiles de arriostramiento.'],
+  ['p1-12','beam-column','Encuentro mixto de vigas y pilar','Vigas opuestas, tramo metálico superior y soporte de hormigón.'],
+  ['p1-13','beam-column','Pilar apoyado sobre viga armada','Placa de reparto y rigidización de la viga bajo el pilar.'],
+  ['p1-14','beam-column','Pilar compuesto con viga pasante','Pareja de canales, chapas y viga transversal continua.'],
+  ['p1-15','beam-column','Viga continua y pilar interrumpido','Encuentro de tramos de pilar mediante chapas de continuidad.'],
+  ['p1-17','trusses','Apoyo de cubierta en coronación','Viga, diagonal de cubierta y chapas de apoyo sobre pilar.'],
+  ['p1-18','bases','Placa base con rigidizadores','Pilar metálico, placa base y cartelas independientes.'],
+  ['p1-20','bases','Base de pilar compuesto con anclajes','Canales unidos por presillas y pernos de anclaje con gancho.'],
+  ['p1-21','bases','Base de pilar con pernos en J','Placa base, cartelas, placa de anclaje y pernos con gancho.'],
+  ['p1-22','supports','Apoyo articulado con pasador · 22','Horquilla, pasador y placas de apoyo; articulación geométrica.'],
+  ['p1-23','supports','Apoyo de viga VOID en pilar','Viga alveolar con tramo macizo rigidizado sobre el soporte.'],
+  ['p1-24','supports','Apoyo articulado con pasador · 24','Variante original del apoyo con pasador y placas independientes.'],
+  ['p2-a1','splices','Empalme de canales UPN · A1','Tramos compuestos con canales y placas de empalme.'],
+  ['p2-a2','splices','Empalme de soporte compuesto · A2','Continuidad de soporte compuesto con placas transversales.'],
+  ['p2-a3','splices','Empalme de soporte compuesto · A3','Continuidad de tramos de soporte y chapas de enlace.'],
+  ['p2-b1-a','splices','Empalme de pilar en I · B1-A','Placas de reparto y unión entre tramos de pilar.'],
+  ['p2-b1-b','splices','Transición de pilar · B1-B','Empalme entre tramos con cambio de geometría del soporte.'],
+  ['p2-c1','splices','Empalme de pilar de doble perfil · C1','Pareja de perfiles, chapas de enlace y continuidad del soporte.'],
+  ['p2-c2','splices','Empalme de pilar con presillas · C2','Soporte compuesto con presillas y placas transversales.'],
+  ['p2-d1','bracing','Soporte compuesto triangulado · D1','Pilar compuesto, diagonales, presillas y ménsulas de apoyo.'],
+  ['p3-1','beam-column','Viga acartelada sobre hormigón','Chapa frontal con tornillería y viga armada de canto variable.'],
+  ['p3-2','trusses','Nudo de cumbrera de vigas armadas','Encuentro de vigas de canto variable con chapas y tornillería.'],
+  ['p3-3','trusses','Nudo de cubierta con correas','Viga acartelada, correas y conexión al soporte de hormigón.'],
+  ['p3-10','floors','Encuentro de forjado y viga VOID','Apoyo de forjado y viga alveolar junto a un soporte de hormigón.'],
+  ['p3-20','floors','Encuentro de forjado y viga armada','Apoyo de forjado y viga armada con ménsula y tornillería.'],
+  ['p3-29','bases','Anclaje de soporte en hormigón','Detalle de base y anclaje metálico dentro del soporte de hormigón.'],
+  ['p3-polonceau-compuesta','trusses','Cercha Polonceau compuesta','Cercha completa con cordones, diagonales, tirantes y apoyos.'],
+];
+
+export const CONSTRUCTION_DETAILS = definitions.map(([id,category,title,description]) => ({
+  id, category, title, description,
+  code:id.replace('p3-polonceau-compuesta','P3 · POLONCEAU').toUpperCase(),
+  reference:DETAIL_CATEGORIES.find(c=>c.id===category).reference,
+  rigidity:id==='p1-22'||id==='p1-24'?'Configuración articulada con pasador':'Rigidez y resistencia según cálculo · A26 §5.2',
+  source:`construction-details/source/${id}.3ds`,
+  model:`construction-details/models/${id}.json`,
+  thumbnail:`construction-details/thumbnails/${id}.png`,
+}));
+
+export const NORMATIVE_LINKS = {
+  code:'https://www.boe.es/buscar/doc.php?id=BOE-A-2021-13681',
+  joints:'https://cdn.transportes.gob.es/portal-web-transportes/ministerio/normativa/codigo-estructural/anejo_26._proyecto_de_estructuras_de_acero._uniones.pdf',
+  cte:'https://www.codigotecnico.org/pdf/Documentos/SE/DBSE-A.pdf',
+};

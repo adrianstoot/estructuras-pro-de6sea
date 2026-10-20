@@ -93,12 +93,16 @@
         <button class="mt-btn" id="mt-local-global" title="Coordenadas Locales/Globales"><span class="mt-coord-label">GLB</span></button>
       </div>
 
-      <!-- SNAP INDICATOR -->
-      <div id="snap-indicator" class="hidden">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10a7 7 0 0 0 14 0V3"/><path d="M5 8h4M15 8h4M5 3h4M15 3h4"/></svg>
-        <span id="snap-type-label">GRID</span>
-      </div>
+      <!-- INERTIA AXES VISIBILITY -->
+      <button id="inertia-axes-toggle" class="canvas-axes-toggle" type="button" aria-label="Ocultar ejes de inercia" aria-pressed="true" title="Ocultar ejes de inercia">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path class="axis-x" d="M4 17h15m0 0-3-3m3 3-3 3"/>
+          <path class="axis-y" d="M7 20V4m0 0L4 7m3-3 3 3"/>
+          <circle cx="7" cy="17" r="1.7"/>
+        </svg>
+      </button>
 
+      <button id="clear-editor" class="canvas-axes-toggle canvas-clear" type="button" aria-label="Limpiar editor" title="Limpiar editor · recuperable con Deshacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>
       <!-- COORD READOUT -->
       <div id="coord-readout">
         <span><b>X</b> <span id="cr-x">0</span></span>

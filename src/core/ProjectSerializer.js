@@ -2,6 +2,7 @@ import { Profile } from '../entities/Profile.js';
 import { Plate } from '../entities/Plate.js';
 import { Fastener } from '../entities/Fastener.js';
 import { Weld } from '../entities/Weld.js';
+import { DetailPart } from '../entities/DetailPart.js';
 const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
 
 export function serializeBIMObject(object) {
@@ -13,7 +14,7 @@ export function serializeBIMObject(object) {
     scale: mesh?.scale?.toArray?.() || [1, 1, 1], visible: mesh?.visible !== false,
     color: object.color, steelGrade: object.steelGrade,
     analysisInput: clone(object.analysisInput), analysisResults: clone(object.analysisResults),
-    connectionInput: clone(object.connectionInput),
+    connectionInput: clone(object.connectionInput) || null,
   };
   if (object.type === 'weld' && object.serializeEndpoints) state.weld = object.serializeEndpoints();
   return state;
@@ -23,13 +24,15 @@ export function createBIMObjectFromState(state = {}) {
   const p = state.params || {};
   let object = null;
   if (state.type === 'profile') object = new Profile(p.series, p.size, p.length, p.orientation, {
+    ...p,
     sectionRotation: p.sectionRotation, insertionPoint: p.insertionPoint, role: p.role,
     assemblyId: p.assemblyId, templateInstanceId: p.templateInstanceId,
   });
   else if (state.type === 'plate') { object = new Plate(p.subtype, p.width, p.height, p.thickness); object.update(p); }
   else if (state.type === 'fastener') { object = new Fastener(p.subtype, p.metric, p.shankLength); object.update(p); }
-  else if (state.type === 'weld') object = Weld.fromState(state.weld || {
-    pointA: p.pointA, pointB: p.pointB, radius: p.radius, bindings: p.bindings,
+  else if (state.type === 'detail-part') object = new DetailPart(p);
+  else if (state.type === 'weld') object = Weld.fromState({
+    ...p, ...state.weld, params: p,
   });
   if (!object) return null;
   object.params = { ...object.params, ...clone(p) };
