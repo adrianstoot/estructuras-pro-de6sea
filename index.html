@@ -10,8 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script type="module" crossorigin src="./assets/index-CV3KNufx.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-5oTASvm6.css">
+  <script type="module" crossorigin src="./assets/index-CUn3gkLC.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-6M7OI2oP.css">
 </head>
 <body>
   <!-- COMMAND PALETTE -->
@@ -82,29 +82,130 @@
 
       <!-- MINI TRANSFORM WIDGET (shown on selection) -->
       <div id="mini-transform" class="hidden">
-        <button class="mt-btn active" data-mode="translate" title="Mover (G)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5 10l-2 2 2 2M19 10l2 2-2 2M10 5l2-2 2 2M10 19l2 2 2-2"/></svg>
+        <button class="mt-btn active" data-mode="translate" title="Mover (G)" aria-label="Mover elemento (G)">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5 10l-2 2 2 2M19 10l2 2-2 2M10 5l2-2 2 2M10 19l2 2 2-2"/></svg><span class="mt-mode-label">Mover</span>
         </button>
-        <button class="mt-btn" data-mode="rotate" title="Rotar (R)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 1 2.34 5.66"/><path d="M4 19v-4h4"/></svg>
+        <button class="mt-btn" data-mode="rotate" title="Girar (R)" aria-label="Girar elemento (R)">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 1 2.34 5.66"/><path d="M4 19v-4h4"/></svg><span class="mt-mode-label">Girar</span>
         </button>
-        <button class="mt-btn" data-mode="scale" title="Escalar (S)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21v-6M3 21h6M21 3v6M21 3h-6M14 10l7-7M10 14l-7 7"/></svg>
+        <button class="mt-btn" data-mode="scale" title="Escalar (S)" aria-label="Escalar elemento (S)">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21v-6M3 21h6M21 3v6M21 3h-6M14 10l7-7M10 14l-7 7"/></svg><span class="mt-mode-label">Escalar</span>
         </button>
         <div class="mt-sep"></div>
-        <button class="mt-btn" id="mt-local-global" title="Coordenadas Locales/Globales"><span class="mt-coord-label">GLB</span></button>
+        <button class="mt-btn mt-space-btn" id="mt-local-global" type="button" title="Cambiar coordenadas globales/locales" aria-label="Coordenadas globales">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        </button>
+        <button class="mt-btn mt-pill-btn" id="mt-snap-preset" title="Paso de precisión al mover y girar (clic para cambiar · Mayús: fino · Alt: 1°)"><span id="mt-snap-label">5 mm · 15°</span></button>
+        <div class="mt-sep"></div>
+        <button class="mt-btn mt-pill-btn" id="mt-parallel-btn" title="Copia paralela a distancia editable (Ctrl+Shift+D)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="11" y="4" width="5" height="16" rx="1" stroke-dasharray="2 1.5"/><path d="M18 12h4m-2-2 2 2-2 2"/></svg>
+          <span>Paralela</span>
+        </button>
+        <button class="mt-btn mt-pill-btn" id="mt-align-btn" title="Alinear piezas, centrar en placa o 4 esquinas simétricas">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><rect x="5" y="6" width="14" height="4" rx="1"/><rect x="7" y="14" width="10" height="4" rx="1"/></svg>
+          <span>Alinear</span>
+        </button>
+        <button class="mt-btn mt-pill-btn" id="mt-facemate-btn" title="Acoplar cara contra cara a 0,00 mm exactos (2 clics)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="7" height="14" rx="1"/><rect x="14" y="5" width="7" height="14" rx="1"/><path d="M10 12h4m-2-2 2 2-2 2"/></svg>
+          <span>Cara–Cara</span>
+        </button>
+
+        <!-- PARALLEL COPY POPOVER (ArchiCAD style) -->
+        <div id="mt-parallel-popover" class="mt-popover hidden" role="dialog" aria-label="Copia paralela">
+          <div class="mt-pop-head"><b>Copia paralela</b><button type="button" class="mt-pop-close" data-close-pop>×</button></div>
+          <div class="mt-pop-row">
+            <span>Eje</span>
+            <div class="mt-seg" id="mt-par-axis">
+              <button type="button" data-axis="x" class="active">X</button>
+              <button type="button" data-axis="y">Y</button>
+              <button type="button" data-axis="z">Z</button>
+            </div>
+          </div>
+          <div class="mt-pop-row">
+            <span>Distancia (mm)</span>
+            <input type="number" id="mt-par-dist" value="200" step="10">
+          </div>
+          <div class="mt-pop-quick">
+            <button type="button" data-par-dist="-200">−200</button>
+            <button type="button" data-par-dist="100">+100</button>
+            <button type="button" data-par-dist="200">+200</button>
+            <button type="button" data-par-dist="500">+500</button>
+          </div>
+          <div class="mt-pop-row">
+            <span>Copias</span>
+            <input type="number" id="mt-par-count" value="1" min="1" max="20" step="1">
+          </div>
+          <label class="mt-pop-check"><input type="checkbox" id="mt-par-both"><span>A ambos lados (±)</span></label>
+          <button type="button" id="mt-par-apply" class="mt-pop-primary">Copiar en paralelo</button>
+        </div>
+
+        <!-- ALIGN & SYMMETRY POPOVER -->
+        <div id="mt-align-popover" class="mt-popover hidden" role="dialog" aria-label="Alinear y simetría">
+          <div class="mt-pop-head"><b>Alinear y distribuir</b><button type="button" class="mt-pop-close" data-close-pop>×</button></div>
+          <div class="mt-pop-section">Alinear selección (2+ piezas)</div>
+          <div class="mt-pop-grid3">
+            <button type="button" data-align-act="align-x">Eje X</button>
+            <button type="button" data-align-act="align-y">Eje Y</button>
+            <button type="button" data-align-act="align-z">Eje Z</button>
+          </div>
+          <div class="mt-pop-section">Distribuir uniformemente (3+)</div>
+          <div class="mt-pop-grid2">
+            <button type="button" data-align-act="dist-x">Distribuir X</button>
+            <button type="button" data-align-act="dist-z">Distribuir Z</button>
+          </div>
+          <div class="mt-pop-section">Sobre placa</div>
+          <div class="mt-pop-grid2">
+            <button type="button" data-align-act="center-plate">Centrar en placa</button>
+            <button type="button" data-align-act="symmetry-4">4 esquinas</button>
+          </div>
+        </div>
       </div>
 
       <!-- INERTIA AXES VISIBILITY -->
       <button id="inertia-axes-toggle" class="canvas-axes-toggle" type="button" aria-label="Ocultar ejes de inercia" aria-pressed="true" title="Ocultar ejes de inercia">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path class="axis-x" d="M4 17h15m0 0-3-3m3 3-3 3"/>
-          <path class="axis-y" d="M7 20V4m0 0L4 7m3-3 3 3"/>
-          <circle cx="7" cy="17" r="1.7"/>
+          <path class="axis-z" d="M3 12h18m0 0-3-3m3 3-3 3"/>
+          <path class="axis-y" d="M12 21V3m0 0-3 3m3-3 3 3"/>
         </svg>
+        <span>Ejes inercia</span>
       </button>
 
       <button id="clear-editor" class="canvas-axes-toggle canvas-clear" type="button" aria-label="Limpiar editor" title="Limpiar editor · recuperable con Deshacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>
+
+      <!-- La secuencia de montaje se abre desde la paleta de comandos. -->
+      <div id="assembly-sequence-bar" class="seq-bar hidden" role="region" aria-label="Secuencia de montaje Taller y Obra">
+        <div class="seq-bar-top">
+          <div class="seq-controls">
+            <button type="button" id="seq-prev" title="Fase anterior">◀</button>
+            <button type="button" id="seq-play" title="Reproducir secuencia paso a paso">▶</button>
+            <button type="button" id="seq-next" title="Fase siguiente">▶|</button>
+          </div>
+          <div class="seq-phase-info">
+            <b id="seq-phase-title">Fase 5 · Obra</b>
+            <small id="seq-phase-desc">Vigas, diagonales, tornillería y soldaduras de obra</small>
+          </div>
+          <label class="seq-color-toggle" title="Diferenciar por color Taller (azul) vs Obra (ámbar)">
+            <input type="checkbox" id="seq-color-stage">
+            <span>Taller / Obra</span>
+          </label>
+          <button type="button" id="seq-close" class="seq-close" title="Cerrar secuencia y mostrar todo">×</button>
+        </div>
+        <div class="seq-slider-row">
+          <input type="range" id="seq-slider" min="1" max="5" step="1" value="5">
+          <div class="seq-steps">
+            <button type="button" data-seq-step="1">1 Ciment.</button>
+            <button type="button" data-seq-step="2">2 Pernos</button>
+            <button type="button" data-seq-step="3">3 Taller</button>
+            <button type="button" data-seq-step="4">4 Retacado</button>
+            <button type="button" data-seq-step="5" class="active">5 Obra</button>
+          </div>
+        </div>
+        <div class="seq-legend hidden" id="seq-legend">
+          <span><i style="background:#9ea39d"></i>Cimentación</span>
+          <span><i style="background:#3c7da6"></i>Taller (soldado/armado)</span>
+          <span><i style="background:#d4822a"></i>Obra (montaje/atornillado)</span>
+        </div>
+      </div>
       <!-- COORD READOUT -->
       <div id="coord-readout">
         <span><b>X</b> <span id="cr-x">0</span></span>
@@ -136,30 +237,30 @@
         <span class="sb-sep">|</span>
         <span id="sb-coords">0 · 0 · 0 mm</span>
         <span class="sb-sep">|</span>
-        <span id="sb-version">v6.0 · CE · A22/A26</span>
+        <span id="sb-version">v6.1</span>
       </div>
     </div>
   </div>
 
   <!-- AULA VIRTUAL · contenido didáctico independiente del editor -->
-  <div id="tut-overlay" class="hidden">
+  <div id="tut-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="tut-modal-title">
     <div id="tut-modal" class="glass-panel">
       <div class="tut-header">
-        <div class="tut-title"><i class="fa-solid fa-graduation-cap"></i><div><h3 style="margin:0;font-size:14px;">Aula virtual · Estructuras metálicas</h3><span style="font-size:10px;opacity:.7;">Teoría, prontuario, práctica y material visual</span></div></div>
-        <button id="tut-close-btn" aria-label="Cerrar aula"><i class="fa-solid fa-xmark"></i></button>
+        <div class="tut-title"><i data-aula-icon="graduation" aria-hidden="true"></i><h3 id="tut-modal-title">Aula virtual</h3></div>
+        <button id="tut-close-btn" type="button" aria-label="Cerrar aula"><i data-aula-icon="x" aria-hidden="true"></i></button>
       </div>
       <div class="tut-body">
         <nav class="tut-sidebar" aria-label="Secciones del aula">
-          <button class="tut-tab active" data-tab="tut-theory"><i class="fa-solid fa-book-open"></i><span>Teoría</span></button>
-          <button class="tut-tab" data-tab="tut-tables"><i class="fa-solid fa-table"></i><span>Prontuario</span></button>
-          <button class="tut-tab" data-tab="tut-practice"><i class="fa-solid fa-helmet-safety"></i><span>Práctica guiada</span></button>
-          <button class="tut-tab" data-tab="tut-notes"><i class="fa-solid fa-file-lines"></i><span>Apuntes</span></button>
-          <button class="tut-tab" data-tab="tut-gallery"><i class="fa-solid fa-images"></i><span>Galería</span></button>
-          <button class="tut-tab" data-tab="tut-quiz"><i class="fa-solid fa-pen-to-square"></i><span>Cuestionario v6</span><b class="tut-tab-count">21</b></button>
+          <button type="button" class="tut-tab active" data-tab="tut-practice" aria-controls="tut-practice" aria-current="page"><i data-aula-icon="truss" aria-hidden="true"></i><span>Práctica 1</span></button>
+          <button type="button" class="tut-tab" data-tab="tut-notes" aria-controls="tut-notes"><i data-aula-icon="ruler" aria-hidden="true"></i><span>Guía técnica</span></button>
+          <button type="button" class="tut-tab" data-tab="tut-gallery" aria-controls="tut-gallery"><i data-aula-icon="gallery" aria-hidden="true"></i><span>Galería</span></button>
+          <button type="button" class="tut-tab" data-tab="tut-theory" aria-controls="tut-theory"><i data-aula-icon="book" aria-hidden="true"></i><span>Teoría</span></button>
+          <button type="button" class="tut-tab" data-tab="tut-tables" aria-controls="tut-tables"><i data-aula-icon="grid" aria-hidden="true"></i><span>Prontuario</span></button>
+          <button type="button" class="tut-tab" data-tab="tut-quiz" aria-controls="tut-quiz"><i data-aula-icon="checklist" aria-hidden="true"></i><span>Cuestionario</span><b class="tut-tab-count">21</b></button>
           <div class="tut-progress-container"><span class="tut-prog-title">Progreso del test</span><div class="tut-prog-bar"><div id="tut-prog-fill" style="width:0%"></div></div><span id="tut-score">0 / 21 puntos</span></div>
         </nav>
         <div class="tut-content">
-          <div id="tut-theory" class="tut-pane active">
+          <div id="tut-theory" class="tut-pane hidden">
             <div class="tut-page-heading"><div><span class="tut-eyebrow">AULA · TEORÍA</span><h2>Comportamiento y detalle de estructuras metálicas</h2><p>Conceptos esenciales y referencias de montaje del material del curso.</p></div><img src="./aula-icons/theory-book.png" alt="" loading="lazy"></div>
             <div class="tut-topic-grid">
               <article class="tut-topic-card"><span class="tut-topic-index">01</span><h3>Esquema estructural</h3><p>Distingue entramados articulados, vigas continuas y pórticos rígidos. La idealización del nudo condiciona cómo se transmiten el momento y el giro.</p><div class="tut-tag-row"><span>Articulado</span><span>Continuo</span><span>Rígido</span></div></article>
@@ -195,14 +296,74 @@
             <p class="tut-table-caption">Hojas escaneadas incorporadas desde «FOTOGRAFIAS AULA VIRTUAL.doc». Pulsa una para leerla ampliada.</p>
             <div id="tut-profile-table-grid" class="tut-reference-grid" aria-live="polite"></div>
           </div>
-          <div id="tut-practice" class="tut-pane hidden">
-            <div class="tut-page-heading"><div><span class="tut-eyebrow">CUADERNO DE PRÁCTICA N.º 3 · PARTE 2</span><h2>Cercha Polonceau compuesta</h2><p>Enunciado, alzado y datos de taller recuperados del material que has cargado.</p></div><img src="./aula-icons/structural-practice.png" alt="" loading="lazy"></div>
-            <div class="tut-practice-layout"><button class="tut-practice-photo" type="button" data-gallery-image="practice-plan"><img id="tut-practice-reference" alt="Alzado de la práctica: cercha Polonceau compuesta, apoyos y nudos numerados" loading="lazy"><span><i class="fa-solid fa-magnifying-glass-plus"></i> Ampliar plano original</span></button><div class="tut-practice-brief"><span class="tut-status-pill">EJERCICIO DE TALLER · ENTREGA EN A3</span><h3>Desarrollo de la cercha y sus nudos</h3><ol><li>Define gráficamente la ejecución completa y calcula la altura máxima según la pendiente del par.</li><li>Dispón 5 correas por faldón, cada una coincidente con un nudo.</li><li>Resuelve 4 nudos representativos, distintos de los apoyos y asignados por el profesor.</li><li>Dibuja planta y alzado, con despiece de todos los elementos y la transmisión de compresiones.</li></ol></div></div>
-            <h3 class="tut-section-title">Datos de partida del enunciado</h3>
-            <div class="tut-table-wrap"><table class="tut-table tut-reference-table"><thead><tr><th>Elemento</th><th>Perfil / solución</th><th>Dato</th></tr></thead><tbody><tr><td>Cordones comprimidos</td><td>2L 140 × 13</td><td>Acero laminado</td></tr><tr><td>Cordones traccionados</td><td>2L 90 × 8</td><td>Acero laminado</td></tr><tr><td>Relleno a compresión</td><td>2L 80 × 8</td><td>Acero laminado</td></tr><tr><td>Relleno a tracción</td><td>1L 60 × 6</td><td>Acero laminado</td></tr><tr><td>Nudos</td><td>Cartelas y unión soldada</td><td>Cartela 10 mm · llantas 10 mm</td></tr><tr><td>Placas de base y capitel</td><td>Acero</td><td>22 mm</td></tr><tr><td>Correas</td><td>IPE 180</td><td>5 por faldón · una en cada nudo</td></tr></tbody></table></div>
-            <div class="tut-practice-inputs tut-practice-answers"><label>Apoyo izquierdo <select id="tut-practice-left"><option value="">Selecciona…</option><option value="movil">Móvil</option><option value="fijo">Fijo</option></select></label><label>Apoyo derecho <select id="tut-practice-right"><option value="">Selecciona…</option><option value="movil">Móvil</option><option value="fijo">Fijo</option></select></label><label>Tipo de cercha <select id="tut-practice-type"><option value="">Selecciona…</option><option value="polonceau">Polonceau compuesta</option><option value="pratt">Pratt</option><option value="warren">Warren</option><option value="belga">Belga</option></select></label></div>
-            <div class="tut-practice-inputs tut-practice-answers"><label>Correas por faldón <span><input id="tut-practice-purlins" type="number" min="0" step="1" placeholder="Según enunciado"><em>uds.</em></span></label><label>Nudo a desarrollar 1 <input id="tut-practice-node-1" type="text" placeholder="N.º del plano"></label><label>Nudo a desarrollar 2 <input id="tut-practice-node-2" type="text" placeholder="N.º del plano"></label><label>Nudo a desarrollar 3 <input id="tut-practice-node-3" type="text" placeholder="N.º del plano"></label><label>Nudo a desarrollar 4 <input id="tut-practice-node-4" type="text" placeholder="N.º del plano"></label></div>
-            <fieldset id="tut-practice-checklist" class="tut-practice-checklist"><legend>Entrega y revisión</legend><label><input type="checkbox" data-practice-check="nodes"> He desarrollado los 4 nudos que me han asignado</label><label><input type="checkbox" data-practice-check="gussets"> He detallado cartelas y llantas con los espesores indicados</label><label><input type="checkbox" data-practice-check="welding"> He dibujado y definido los nexos soldados</label><label><input type="checkbox" data-practice-check="drawings"> He comprobado planta, alzado, cotas y despiece en mm</label></fieldset>
+          <div id="tut-practice" class="tut-pane">
+            <div class="tut-page-heading"><div><span class="tut-eyebrow">PRÁCTICA 1</span><h2>Cercha Polonceau compuesta</h2><p>Un nudo por alumno. Las cotas de proyecto son opcionales.</p></div><img src="./aula-icons/structural-practice.png" alt="" loading="lazy"></div>
+            <ol class="practice-route" aria-label="Pasos para preparar la entrega">
+              <li aria-current="step"><i data-aula-icon="focus" aria-hidden="true"></i><span><b>1. Elige</b><small>Marca tu nudo</small></span></li>
+              <li><i data-aula-icon="cube" aria-hidden="true"></i><span><b>2. Modela</b><small>Monta las piezas en 3D</small></span></li>
+              <li><i data-aula-icon="download" aria-hidden="true"></i><span><b>3. Entrega</b><small>Completa la ficha</small></span></li>
+            </ol>
+            <div class="practice-overview">
+              <figure class="practice-plan">
+                <div class="practice-plan-image">
+                  <img id="tut-practice-reference" alt="Alzado de la cercha Polonceau, con apoyos y 24 nudos numerados" loading="lazy" width="1250" height="736">
+                  <div id="practice-plan-markers" aria-label="Nudos del plano"></div>
+                </div>
+                <figcaption><button type="button" class="practice-secondary-button" data-gallery-image="practice-plan"><i data-aula-icon="search" aria-hidden="true"></i> Ampliar plano</button></figcaption>
+              </figure>
+              <div class="practice-node-guide">
+                <label>Nudo asignado
+                  <select id="practice-node"><option value="">Selecciona un nudo</option></select>
+                </label>
+                <div aria-live="polite">
+                  <span id="practice-node-category" class="practice-node-category"></span>
+                  <h3 id="practice-node-title"></h3>
+                  <p id="practice-node-prompt"></p>
+                </div>
+                <div id="practice-node-actions" class="practice-node-actions" hidden>
+                  <button type="button" class="tut-action-primary" data-aula-editor><i data-aula-icon="cube" aria-hidden="true"></i> Modelar en el editor</button>
+                  <button type="button" class="practice-secondary-button" id="practice-go-to-sheet">Ir a la ficha <span aria-hidden="true">↓</span></button>
+                </div>
+              </div>
+            </div>
+            <form id="practice-form" class="practice-worksheet" hidden>
+              <div class="practice-worksheet-heading">
+                <h3 id="practice-sheet-title" tabindex="-1">Ficha de entrega</h3>
+                <div class="practice-completion">
+                  <span id="practice-steps-value"></span>
+                  <progress id="practice-steps" max="4" value="0" aria-label="Apartados de la ficha completados"></progress>
+                </div>
+              </div>
+              <div class="practice-form-columns">
+                <label>Vínculo del nudo
+                  <select id="practice-behavior"><option value="">Selecciona el comportamiento</option></select>
+                </label>
+                <label>Nombre y grupo <small>Opcional</small>
+                  <input id="practice-student" type="text" maxlength="100">
+                </label>
+              </div>
+              <div id="practice-descriptions" class="practice-descriptions"></div>
+              <section id="practice-view" class="practice-view" aria-labelledby="practice-view-title">
+                <div class="practice-view-head">
+                  <h4 id="practice-view-title">Imágenes de la ficha <span id="practice-view-count"></span></h4>
+                  <div class="practice-view-actions">
+                    <button id="practice-capture" type="button" class="practice-secondary-button" hidden><i data-aula-icon="camera" aria-hidden="true"></i> Adjuntar vista 3D</button>
+                    <button id="practice-import" type="button" class="practice-secondary-button"><i data-aula-icon="upload" aria-hidden="true"></i> Subir imágenes</button>
+                    <input type="file" id="practice-files" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                  </div>
+                </div>
+                <p id="practice-render-note"></p>
+                <div id="practice-render-shots" class="practice-image-strip" role="group" aria-label="Tomas de FOTO"></div>
+                <div id="practice-attachments" class="practice-image-strip" role="group" aria-label="Imágenes adjuntas"></div>
+                <p id="practice-image-status" role="status"></p>
+              </section>
+              <p class="practice-export-note">Completa el vínculo y los tres textos para descargar la entrega. Las imágenes son opcionales y se incluyen en ambos archivos.</p>
+              <div class="practice-worksheet-actions">
+                <button id="practice-model" type="button" class="tut-action-primary"><i data-aula-icon="cube" aria-hidden="true"></i> Descargar entrega 3D</button>
+                <button id="practice-sheet" type="button" class="practice-secondary-button"><i data-aula-icon="download" aria-hidden="true"></i> Exportar informe</button>
+                <span id="practice-feedback" role="status"></span>
+              </div>
+            </form>
             <details class="tut-practice-secondary"><summary>Práctica complementaria · pórtico, pilar mixto y forjado compuesto</summary>
               <p>Parte 3 del cuaderno original. La nave plantea luces de 6 m entre pórticos y cerchas, 72 m de longitud total y una zona de oficinas de 18 m.</p>
               <div class="tut-table-wrap"><table class="tut-table tut-reference-table"><thead><tr><th>Conjunto</th><th>Datos conservados en el enunciado</th></tr></thead><tbody>
@@ -214,19 +375,11 @@
               </tbody></table></div>
               <p>La entrega original se realiza en formato DIN A3, con nombre, grupo y fecha. Los detalles se dibujan en planta y alzado, con despiece y solución de las compresiones entre soportes.</p>
             </details>
-            <div class="tut-practice-actions"><button id="tut-practice-verify" class="tut-action-primary" type="button"><i class="fa-solid fa-check"></i> Comprobar práctica</button><span id="tut-practice-feedback" role="status">El progreso se guarda en este navegador.</span></div>
           </div>
           <div id="tut-notes" class="tut-pane hidden">
-            <div class="tut-page-heading"><div><span class="tut-eyebrow">APUNTES DE CLASE</span><h2>Tipologías, estabilidad y montaje</h2><p>Resumen de consulta de los temas estructurales del material v6.</p></div><img src="./aula-icons/technical-drawings.png" alt="" loading="lazy"></div>
-            <div class="tut-notes-list">
-              <details open><summary>Esquemas estructurales</summary><p><b>Isostático:</b> las reacciones se obtienen con las ecuaciones de equilibrio. <b>Viga continua:</b> la continuidad modifica la distribución de esfuerzos y giros. <b>Pórtico rígido:</b> los nudos transmiten momento y contribuyen a la estabilidad.</p></details>
-              <details><summary>Clasificación y pandeo</summary><p>Clasifica las secciones antes de elegir propiedades resistentes. En barras comprimidas, registra longitud de cálculo, eje de pandeo y condiciones de apoyo; comprueba ambos ejes.</p><div class="tut-formula tut-formula-compact">N<sub>b,Rd</sub> = χ · A · f<sub>y</sub> / γ<sub>M1</sub></div></details>
-              <details><summary>Uniones articuladas y rígidas</summary><p>Un nudo articulado permite el giro previsto y transmite las acciones asignadas al detalle. Un nudo rígido limita el giro relativo; revisa continuidad de alas, alma, chapas, soldaduras y rigidizadores.</p></details>
-              <details><summary>Estabilidad horizontal</summary><p>Dispón arriostramiento en más de una dirección y en planos triangulados adecuados. Comprueba su continuidad hasta los apoyos y los nudos de conexión.</p></details>
-              <details><summary>Juntas de dilatación</summary><p>La junta separa cuerpos para admitir movimientos. Revisa si la solución duplica pilares o vigas, dónde está el apoyo deslizante y qué elementos deben permanecer separados.</p></details>
-              <details><summary>Secuencia de montaje</summary><p>Prepara y marca piezas; presenta los elementos; alinea ejes y niveles; ejecuta las uniones conforme al detalle; verifica aplomado, holguras y acabado.</p></details>
-            </div>
-            <p class="tut-note">Las dimensiones y la solución final se toman de los planos y especificaciones del proyecto.</p>
+            <div class="tut-page-heading"><div><span class="tut-eyebrow">CIENCIA Y NORMATIVA · INGENIERÍA ESTRUCTURAL</span><h2>Principios constructivos de uniones metálicas</h2><p>Criterios mecánicos y normativos (Código Estructural · CTE DB-SE-A · EN 1993-1-8) para diseñar y montar cada unión pieza a pieza en el editor.</p></div><img src="./aula-icons/technical-drawings.png" alt="" loading="lazy"></div>
+            <div id="tut-apuntes-grid" class="apuntes-grid"></div>
+            <p class="tut-note">Las dimensiones definitivas deben verificarse según solicitaciones, geometría de perfiles y normativa vigente (CTE DB-SE-A · Código Estructural · Anejo 26).</p>
           </div>
           <div id="tut-gallery" class="tut-pane hidden">
             <div class="tut-page-heading"><div><span class="tut-eyebrow">PARTE 4 · DOCUMENTO ORIGINAL</span><h2>Fotografías del Aula Virtual v6</h2><p>Galería recuperada del documento cargado, ordenada según sus pies de foto. Selecciona una para ampliarla.</p></div><img src="./aula-icons/gallery-examples.png" alt="" loading="lazy"></div>
@@ -238,7 +391,7 @@
           </div>
         </div>
       </div>
-      <div id="tut-lightbox" class="hidden" role="dialog" aria-modal="true" aria-label="Imagen de referencia ampliada"><button id="tut-lightbox-close" type="button" aria-label="Cerrar imagen"><i class="fa-solid fa-xmark"></i></button><img id="tut-lightbox-image" alt=""><p id="tut-lightbox-caption"></p></div>
+      <div id="tut-lightbox" class="hidden" role="dialog" aria-modal="true" aria-label="Imagen de referencia ampliada"><button id="tut-lightbox-close" type="button" aria-label="Cerrar imagen"><i data-aula-icon="x"></i></button><img id="tut-lightbox-image" alt=""><p id="tut-lightbox-caption"></p></div>
     </div>
   </div>
 
